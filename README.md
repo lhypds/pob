@@ -71,6 +71,9 @@ command on your `PATH`, the same places `get.sh` puts a release:
 ./uninstall.sh      # take it back off again; ~/.pob is left alone
 ```
 
+On Windows, `install.bat` and `uninstall.bat` do the same through
+`win\install.ps1`.
+
 3. From a [release](https://github.com/lhypds/pob/releases) zip
 
 Unzip it and install — the app goes somewhere permanent

@@ -101,7 +101,7 @@ fi
 
 if [ "$SYSTEM" = "win" ]; then
     echo "❌ Windows has no bash to dispatch from — run its installer directly:"
-    echo "   powershell -ExecutionPolicy Bypass -File win\\install.ps1"
+    echo "   install.bat        (or uninstall.bat to take it back off)"
     exit 1
 fi
 
