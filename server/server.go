@@ -80,6 +80,12 @@ var viewPage []byte
 //go:embed public/pob.js
 var script []byte
 
+// ViewPage and Script hand the view page and its script to `pob vm viewer`,
+// which serves them from a proxy of its own in front of several machines at
+// once — the same page, so driving many looks and works like driving one.
+func ViewPage() []byte { return viewPage }
+func Script() []byte   { return script }
+
 type Server struct {
 	instance string
 	ctl      *controller

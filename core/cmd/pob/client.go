@@ -243,12 +243,20 @@ func dashboardURL(addr string) string {
 // what it would usually be, and a session started over the wrong file is worth
 // noticing before the cursor has finished moving.
 func cmdMacro(inst *Instance, macro string) {
+	if err := runMacro(inst, macro); err != nil {
+		fail("%v", err)
+	}
+}
+
+// runMacro is cmdMacro for the caller with more instances to go on to: a run
+// that will not start is returned rather than the end of the command.
+func runMacro(inst *Instance, macro string) error {
 	var body any
 	if macro != "" {
 		body = map[string]any{"file": macro}
 	}
 	if _, err := inst.post("/run/macro", body, 5*time.Second); err != nil {
-		fail("macro failed: %v", err)
+		return fmt.Errorf("macro failed on %s: %v", inst.ID, err)
 	}
 	fmt.Printf("Macro session started on instance %s.\n", inst.ID)
 	if macro != "" {
@@ -258,6 +266,7 @@ func cmdMacro(inst *Instance, macro string) {
 		fmt.Printf("Session:  %s\n", session)
 		fmt.Printf("Logs:     %s\n", filepath.Join(inst.LogsDir, session))
 	}
+	return nil
 }
 
 // problemCount counts what `pob check` found, for the line above the list.
@@ -289,31 +298,6 @@ func waitForSession(inst *Instance) string {
 	return ""
 }
 
-// cmdStart is `pob start`: the run `pob stop` stops, and what the toolbar's
-// Execute button starts. What it adds to cmdMacro is what it says when there is
-// nothing to start a run on, since "start" is also the word for starting the
-// app — and `pob launch --start` is that.
-//
-// file is what --macropsl named, "" for the instance's own macro.
-func cmdStart(root, file string) {
-	inst := theInstance(root)
-	if !inst.Running {
-		fail("Pob is not running — `pob launch` starts the app, `pob launch --start` starts it and runs the macro")
-	}
-	macro := ""
-	if file != "" {
-		macro = resolveMacroPSL(inst, file)
-	}
-	cmdMacro(inst, macro)
-}
-
-func cmdStop(inst *Instance) {
-	if _, err := inst.post("/run/stop", nil, 5*time.Second); err != nil {
-		fail("stop failed: %v", err)
-	}
-	fmt.Printf("Stop signal sent to instance %s.\n", inst.ID)
-}
-
 // stopAndSettle is `stop`, waited out: the signal sent, and then the runner
 // watched until it is actually free.
 //
@@ -323,12 +307,20 @@ func cmdStop(inst *Instance) {
 // `restart` would be refused by the run it just stopped and `reset` would send
 // the cursor home under a replay still aiming at it.
 func stopAndSettle(inst *Instance) {
+	if err := settle(inst); err != nil {
+		fail("%v", err)
+	}
+}
+
+// settle is stopAndSettle returning what went wrong rather than ending on it.
+func settle(inst *Instance) error {
 	if _, err := inst.post("/run/stop", nil, 5*time.Second); err != nil {
-		fail("stop failed: %v", err)
+		return fmt.Errorf("stop failed on %s: %v", inst.ID, err)
 	}
 	if !waitUntilIdle(inst, 10*time.Second) {
-		fail("the session on instance %s did not stop within 10s — `pob status` says what it is doing", inst.ID)
+		return fmt.Errorf("the session on instance %s did not stop within 10s — `pob status` says what it is doing", inst.ID)
 	}
+	return nil
 }
 
 // waitUntilIdle polls /status until no session is executing; false when it is
@@ -348,28 +340,6 @@ func waitUntilIdle(inst *Instance, timeout time.Duration) bool {
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
-}
-
-// cmdRestart is `pob restart`: the run stopped and started again, which is the
-// pair of commands the macro being written is read between. What it adds to
-// typing both is the wait in the middle — `pob stop` returns as soon as the
-// cancel is sent, and a `pob start` typed straight after it is refused by the
-// session that has not finished going.
-//
-// file is what --macropsl named, "" for the instance's own macro; the file the
-// run that was stopped was of is not remembered, so this starts the same run
-// `pob start` would.
-func cmdRestart(root, file string) {
-	inst := theInstance(root)
-	if !inst.Running {
-		fail("Pob is not running — `pob launch --start` starts the app and runs the macro")
-	}
-	macro := ""
-	if file != "" {
-		macro = resolveMacroPSL(inst, file)
-	}
-	stopAndSettle(inst)
-	cmdMacro(inst, macro)
 }
 
 // cmdReset is `pob reset`: the run stopped, and the cursor put back in the

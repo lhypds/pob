@@ -24,6 +24,8 @@
 //	pob check                        read the macro and this machine, and say
 //	                                 what is wrong with either
 //	pob start                        run src/main.macro.psl (pob stop stops it)
+//	pob start --all                  …on every running instance
+//	pob stop pb-a703 pb-5b2c         stop those instances' runs
 //	pob start --macropsl F           run F instead of src/main.macro.psl
 //	pob restart                      stop that run and start it again
 //	pob record start                 record what you do into the macro
@@ -130,6 +132,10 @@ Commands:
                      (only msb so far, or --engine msb), name the instance as
                      new does, and boot it — then a VNC viewer opens on each
                      new VM (--no-vncviewer to skip). Takes vm launch's flags
+  vm viewer [name…]  Open one web page that drives several running VMs at once —
+                     tick them in the list (or name them, or --all); the page
+                     shows the first one's screen and every click and key goes
+                     to all of them. Takes --port and --no-open
   vm exec "<command>"
                      Run a shell command inside a running VM picked from the
                      list (--vm <name> to name it), with this terminal attached;
@@ -137,14 +143,15 @@ Commands:
   new [name]         Create an instance — its own src/ macros and logs — and make
                      it the one Pob starts next. The name is optional: without
                      one the instance goes by its id
-  del, delete        Delete an instance, named after the word: its macros and
-                     every session in it. Asks first, unless --yes; refuses
-                     while anything is running it, here or in a VM
+  del, delete [instance…]
+                     Delete instances — named, or picked from the list (space
+                     to tick, a for all, enter to delete): their macros and
+                     every session in them, and every VM made on them (stopped
+                     and removed with its disk). Asks first, unless --yes
   purge              Take everything Pob has on this machine away: every microVM,
                      running or stopped, removed with its disk, and every
                      instance with its macros and every session in it. What is
-                     running is stopped on the way, rather than refused the way
-                     del refuses it. Asks first — with the list of what is about
+                     running is stopped on the way. Asks first — with the list of what is about
                      to go — unless --yes. settings.json stays
   status             Live status of the instance
   sessions           List every instance's sessions, under a heading each
@@ -154,11 +161,16 @@ Commands:
                      Prints everything wrong and runs nothing. Works with
                      nothing running, and exits 1 when there is anything to fix.
                      --macropsl reads that file in its place
-  start              Execute src/main.macro.psl (the toolbar Execute button) —
-                     the run stop stops. --macropsl runs that file in its place
-  stop               Stop the running session
-  restart            Stop the running session and start it again, once it has
-                     actually stopped. --macropsl runs that file in its place
+  start [instance…]  Execute src/main.macro.psl (the toolbar Execute button) —
+                     the run stop stops — on running instances: named, --all,
+                     or picked from the list of running ones (space to tick,
+                     a for all). With nobody at the keyboard it is the current
+                     instance. --macropsl runs that file in its place
+  stop [instance…]   Stop the running session, on instances chosen the same way
+  restart [instance…]
+                     Stop the running session and start it again, once it has
+                     actually stopped — instances chosen the same way.
+                     --macropsl runs that file in its place
   reset              Stop the running session and send the cursor back to the
                      corner every replay starts from
   record start       Record what you do into src/main.macro.psl — the toolbar
@@ -234,6 +246,8 @@ Examples:
   pob start                    # replay this instance's main macro
   pob start --macropsl login.macro.psl   # replay that file instead
   pob restart                  # stop that run and start it again
+  pob stop --all               # stop the run on every running instance
+  pob del pb-a703 pb-5b2c      # delete those two instances (asks first)
   pob reset                    # stop it and put the cursor back in its corner
   pob record start             # record what you do into src/main.macro.psl
   pob lock on                  # hold the window to its size
@@ -361,15 +375,15 @@ func main() {
 	// running" is worth more than the standard line, since it is also what
 	// `launch --start` is for.
 	case "start":
-		cmdStart(root, macroPSLOnly(args[1:], "start"))
+		cmdStart(root, parseRunArgs("start", args[1:]))
 
 	case "stop":
-		cmdStop(runningInstance(root))
+		cmdStop(root, parseRunArgs("stop", args[1:]))
 
 	// Not runningInstance either, and for the same reason as start: what it
 	// starts is a run, so what it says with nothing running is start's line.
 	case "restart":
-		cmdRestart(root, macroPSLOnly(args[1:], "restart"))
+		cmdRestart(root, parseRunArgs("restart", args[1:]))
 
 	case "reset":
 		cmdReset(runningInstance(root))
@@ -545,12 +559,11 @@ func parseKillArgs(args []string, command string) killOptions {
 	return opts
 }
 
-// parseDelArgs splits what follows `del` into the instance to delete and
+// parseDelArgs splits what follows `del` into the instances to delete and
 // whether the confirmation has been answered in advance. Everything that is not
-// a flag is the name, joined up, the same way `kill` and `launch` take one.
+// a flag is a name, matched the way `launch` matches them.
 func parseDelArgs(args []string, command string) delOptions {
 	opts := delOptions{word: command}
-	var names []string
 	for _, arg := range args {
 		switch arg {
 		case "--yes", "-yes", "-y":
@@ -559,10 +572,9 @@ func parseDelArgs(args []string, command string) delOptions {
 			if strings.HasPrefix(arg, "-") {
 				fail("unknown %s option %q — run `pob help`", command, arg)
 			}
-			names = append(names, arg)
+			opts.names = append(opts.names, arg)
 		}
 	}
-	opts.target = strings.TrimSpace(strings.Join(names, " "))
 	return opts
 }
 

@@ -41,6 +41,10 @@ Commands:
                      pob new does, and boot it — then a VNC viewer opens on
                      each new VM (--no-vncviewer to skip). Takes vm launch's
                      flags
+  viewer [name…]     Open one web page that drives several running VMs at once —
+                     tick them in the list (or name them, or --all); the page
+                     shows the first one's screen and every click and key goes
+                     to all of them. Takes --port and --no-open
   exec "<command>"   Run a shell command inside a running VM picked from the
                      list (--vm <name> to name it), with this terminal attached;
                      the command's exit status is pob's
@@ -76,10 +80,12 @@ func cmdVM(root string, args []string) {
 		cmdLaunchMSB(root, parseLaunchArgs(append([]string{"--msb"}, args...)))
 	case "new":
 		cmdVMNew(root, args)
+	case "viewer", "view":
+		cmdVMViewer(root, parseVMViewerArgs(args))
 	case "exec":
 		cmdVMExec(root, parseVMExecArgs(args))
 	default:
-		fail("unknown vm command %q — `pob vm list`, `start`, `stop`, `restart`, `delete`, `launch`, `new` or `exec`", sub)
+		fail("unknown vm command %q — `pob vm list`, `start`, `stop`, `restart`, `delete`, `launch`, `new`, `viewer` or `exec`", sub)
 	}
 }
 
