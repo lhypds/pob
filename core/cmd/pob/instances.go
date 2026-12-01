@@ -26,6 +26,18 @@ import (
 // `pob launch <name>` and nothing else, and somebody making the one instance
 // they will ever have on this machine does not need to think of one first.
 func cmdNew(root, name string) {
+	info, running := createInstance(root, name)
+	if running.Running {
+		fmt.Printf("%s keeps running — start this one beside it with `pob launch %s`.\n", running.ID, info.ID)
+		return
+	}
+	fmt.Println("It is now the current instance — start it with `pob launch`.")
+}
+
+// createInstance is the part of `pob new` that `pob vm new` shares: ask for a
+// name when none was given, create the instance, seed its macro and point
+// INSTANCE at it. It returns the new instance and whatever was running before.
+func createInstance(root, name string) (storage.InstanceInfo, *Instance) {
 	if name == "" {
 		name = prompt("Name for the new instance (blank for none): ")
 	}
@@ -58,11 +70,7 @@ func cmdNew(root, name string) {
 	} else {
 		fmt.Printf("Created instance %s.\n", info.ID)
 	}
-	if running.Running {
-		fmt.Printf("%s keeps running — start this one beside it with `pob launch %s`.\n", running.ID, info.ID)
-		return
-	}
-	fmt.Println("It is now the current instance — start it with `pob launch`.")
+	return info, running
 }
 
 // launchOptions is everything a launch was told: which instance, whether the

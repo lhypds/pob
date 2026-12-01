@@ -95,7 +95,8 @@ Commands:
                      the way an instance is named pb-xxxx, so several run side by
                      side; POB_MSB_NAME=<name> takes one over instead. After the
                      instance it asks how many machines to start — enter is one.
-                     Needs microsandbox and Docker —
+                     Pob is fullscreen in there; POB_MSB_FULLSCREEN=0 for a
+                     window. Needs microsandbox and Docker —
                      see docs/Pob/16_Microsandbox.md
   launch --msb --count N
                      Start N of those machines instead of asking, each with its
@@ -107,6 +108,32 @@ Commands:
                      screen once Pob is up — TigerVNC where it is installed,
                      macOS's Screen Sharing otherwise. POB_MSB_VIEWER names
                      another. Only with --msb: it is that machine's screen
+  vm                 Show the vm commands below
+  vm list [name]     List the microVMs and pick one to open a VNC viewer on —
+                     arrow keys to move, enter to open. Only a running VM has a
+                     screen to open; a name opens that one without asking
+  vm stop [name…]    Stop running VMs — named, picked from the list, or --all.
+                     The machine and its disk stay, to be started again
+  vm start [name…]   Bring stopped VMs back under the same name, on the same
+                     instance, ports and screen — named, picked, or --all.
+                     Takes --start and --vncviewer, as launch does
+  vm restart [name…] Stop and then start them, the same way
+  vm delete [name…]  Pick VMs from the list to remove, each with its disk —
+                     space to tick, a for all, enter to delete. Names delete
+                     those; --stopped is every VM that is not running. Asks
+                     first, unless --yes
+  vm launch [instance…]
+                     Start a microVM, the same as launch --msb: pick the
+                     instance from the list, then how many. Takes launch's
+                     --start, --macropsl, --count and --vncviewer
+  vm new [name]      Create a new instance inside a new VM: pick the engine
+                     (only msb so far, or --engine msb), name the instance as
+                     new does, and boot it — then a VNC viewer opens on each
+                     new VM (--no-vncviewer to skip). Takes vm launch's flags
+  vm exec "<command>"
+                     Run a shell command inside a running VM picked from the
+                     list (--vm <name> to name it), with this terminal attached;
+                     the command's exit status is pob's
   new [name]         Create an instance — its own src/ macros and logs — and make
                      it the one Pob starts next. The name is optional: without
                      one the instance goes by its id
@@ -313,6 +340,10 @@ func main() {
 	// and a machine with nothing up is one it still has everything to delete on.
 	case "purge":
 		cmdPurge(root, parsePurgeArgs(args[1:]))
+
+	// The microVMs on their own: list and open one, delete, launch.
+	case "vm", "vms":
+		cmdVM(root, args[1:])
 
 	case "sessions":
 		listSessionsCmd(root)

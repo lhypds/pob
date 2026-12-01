@@ -97,7 +97,7 @@ func cmdLaunchMSB(root string, opts launchOptions) {
 func runMSBScript(script string, opts launchOptions) error {
 	cmd := exec.Command("bash", script)
 	cmd.Env = append(os.Environ(),
-		"POB_MSB_FULLSCREEN="+boolEnv(opts.fullscreen),
+		"POB_MSB_FULLSCREEN="+msbFullscreenEnv(),
 		"POB_MSB_START="+boolEnv(opts.start),
 		"POB_MSB_MACROPSL="+opts.macroPSL,
 		// Whether a viewer opens on the guest's screen when it is up. Which
@@ -217,6 +217,18 @@ func viewerEnv(on bool) string {
 		return "1"
 	}
 	return "0"
+}
+
+// msbFullscreenEnv is fullscreen unless POB_MSB_FULLSCREEN says otherwise. A
+// VM's screen has nobody at it, and what the web UI's view shows is the area
+// inside Pob's window: a window smaller than the guest screen leaves the app
+// under it hanging out past the edges of that picture. Fullscreen makes the
+// two the same rectangle. POB_MSB_FULLSCREEN=0 brings the window back.
+func msbFullscreenEnv() string {
+	if v, ok := os.LookupEnv("POB_MSB_FULLSCREEN"); ok && v != "" {
+		return v
+	}
+	return "1"
 }
 
 func boolEnv(on bool) string {

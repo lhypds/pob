@@ -64,3 +64,18 @@ both, and the name to put in the commands above). `POB_MSB_NAME=<name>` asks
 for one machine instead, replacing it at every launch — the shape to use from a
 script, where the address has to stay put. `msb list --running` is the roll
 call; each machine holds its own 4G and 12G until it is stopped.
+
+
+Run a program
+-------------
+
+Inside shell in the VM
+
+`msb exec -t msb-4f2a -- bash`      # a shell in the VM
+
+Then run
+
+Start the web browser inside the VM.
+`firefox`
+
+Or use the VNC, right click the desktop to access the context menu and interact with the VM.

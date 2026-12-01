@@ -11,7 +11,7 @@
 #
 # Environment, all set by launch.sh:
 #   POB_MSB_GEOMETRY    Xvfb screen, WIDTHxHEIGHTxDEPTH  (default 1024x768x24)
-#   POB_MSB_FULLSCREEN  1 to start Pob over the whole screen
+#   POB_MSB_FULLSCREEN  1 (the default) to start Pob over the whole screen, 0 for a window
 #   POB_MSB_VNC_PORT    port x11vnc serves that screen on (default 5900)
 #   POB_MSB_VNC_PASSWORD  what a viewer signs in with; empty (the default) for
 #                       no password at all
@@ -21,7 +21,7 @@
 set -u
 
 GEOMETRY="${POB_MSB_GEOMETRY:-1024x768x24}"
-FULLSCREEN="${POB_MSB_FULLSCREEN:-0}"
+FULLSCREEN="${POB_MSB_FULLSCREEN:-1}"
 VNC_PORT="${POB_MSB_VNC_PORT:-5900}"
 VNC_PASSWORD="${POB_MSB_VNC_PASSWORD-}"
 APP_DIR="${POB_MSB_APP_DIR:-/mnt/pob-app}"
@@ -72,6 +72,12 @@ if [ -d "$HOME_MOUNT" ]; then
 else
     log "no ~/.pob mounted at $HOME_MOUNT — starting on a fresh instance"
     mkdir -p "$POB_HOME"
+fi
+
+# The instance this machine is, when the launch named it: the host's INSTANCE
+# may point somewhere else by now, and a VM started again is the one it was.
+if [ -n "${POB_MSB_INSTANCE:-}" ] && [ -d "$POB_HOME/$POB_MSB_INSTANCE" ]; then
+    printf '%s\n' "$POB_MSB_INSTANCE" > "$POB_HOME/INSTANCE"
 fi
 
 [ -x "$APP_DIR/pob" ] || die "no Pob app at $APP_DIR — is $APP_DIR mounted?"

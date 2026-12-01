@@ -203,6 +203,20 @@ func msbRecords(root string) map[string]string {
 	return records
 }
 
+// msbWebPort is the host port the launch published the guest's Pob web UI on,
+// read from the record it left under ~/.pob/msb/vms. 0 when there is no record
+// or it names none — a VM started by hand, or by a Pob older than the record.
+func msbWebPort(root, name string) int {
+	record := readJSONFile(filepath.Join(root, "msb", "vms", name+".json"))
+	if record == nil {
+		return 0
+	}
+	if port, ok := record["web_port"].(float64); ok && port > 0 {
+		return int(port)
+	}
+	return 0
+}
+
 // msbInstalled is whether there is an msb to ask at all. Every machine that
 // has never launched a microVM answers no, and that is the difference between
 // "no VMs" and "no microsandbox" — worth telling apart in what is printed.

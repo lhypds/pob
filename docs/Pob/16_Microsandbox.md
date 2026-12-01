@@ -351,7 +351,13 @@ and still type. Nothing takes a name back, either: a stopped machine keeps its
 own until `msb rm <name>` is asked for it, so `msb list` is a history of the
 machines that were and `pob` is the list of the ones that are.
 
-That history is what [`pob purge`](07_CLI.md) is for: every Pob machine
+A stopped machine can also come back: `pob vm start <name>` starts it again under the same name, on the same instance, ports and screen, and `pob vm restart <name>` is a stop and then that start. It is not `msb start`, which boots the VM but does not run its workload again, so the guest would come up with no screen and no Pob in it. Instead the launcher runs again with `POB_MSB_NAME` set to the machine and `POB_MSB_INSTANCE` set to the instance it was on, so the guest's disk is made fresh from this machine's `~/.pob`, the same as at any launch. `pob vm stop <name>` stops one without removing it.
+
+To clear only that history, `pob vm delete --stopped` removes every machine that is not running, and `pob vm delete` lets you tick the ones to go; `pob vm list` lists them and opens a VNC viewer on the one picked.
+
+`pob vm exec "<command>"` runs a shell command inside a running machine: it lists the running VMs to pick from (shown even when there is only one), or takes `--vm <name>`, then runs `msb exec <name> -- bash -lc "<command>"` with the terminal attached — a pseudo-terminal when both ends are a terminal, plain pipes otherwise — and exits with the command's status. With nobody to ask, a lone running VM is used, and more than one needs `--vm`.
+
+The whole of it is what [`pob purge`](07_CLI.md) is for: every Pob machine
 microsandbox is holding, running or stopped, removed with its disk in one word —
 and the instances here with it, since a week of launches leaves both. It asks
 first, with the list of what is about to go, and it leaves the guest's image and
@@ -482,8 +488,10 @@ answers to "not on this machine" rather than settings of Pob's:
 | | |
 |-|-|
 | `POB_MSB_NAME` | The one machine to be, replacing whatever is under that name. Unset — the default — is a new machine each launch, under a name drawn as `msb-<4 hex>` |
+| `POB_MSB_INSTANCE` | The instance the guest comes up on. Default: whatever `~/.pob/INSTANCE` names. `pob vm start` sets it to the instance the machine was on |
 | `POB_MSB_CPUS`, `POB_MSB_MEMORY`, `POB_MSB_DISK` | `2`, `4G`, `12G` |
 | `POB_MSB_GEOMETRY` | The screen, `WIDTHxHEIGHTxDEPTH`. Default: `1024x768x24` |
+| `POB_MSB_FULLSCREEN` | `1`, the default, starts Pob over the whole guest screen, so the web UI's view, which shows what lies inside Pob's window, is that whole screen. `0` gives a window instead |
 | `POB_MSB_VNC_PORT`, `POB_MSB_WEB_PORT`, `POB_MSB_MCP_PORT` | The host side of each mapping. Default: the guest's own number, or the next free one |
 | `POB_MSB_VNC_PASSWORD` | What a viewer signs in with. Unset, the default, is no password at all; set one for macOS's Screen Sharing, the one viewer that will not open a server that asks for nothing |
 | `POB_MSB_VIEWER` | `1` to open a viewer on the guest's screen when Pob answers — what `--vncviewer` sets — or the command to open it with. `0`, the default, opens nothing and prints the address |

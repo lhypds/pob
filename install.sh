@@ -8,16 +8,17 @@
 # --os installs a specific shell without changing SYSTEM.
 #
 # Usage:
-#   ./install.sh                 # install what SYSTEM says (building if needed)
+#   ./install.sh                 # build what SYSTEM says, then install it
 #   sudo ./install.sh            # everyone (Linux: /opt/pob + /usr/local/bin)
-#   ./install.sh --build         # rebuild first, then install
+#   ./install.sh --no-build      # install the build already there
 #   ./install.sh --uninstall     # take it back off again
 #
 # Options:
 #   --os OS        macos | linux-x11    (default: the SYSTEM file)
 #   --prefix DIR   where the app goes   (macOS: the folder Pob.app goes in)
 #   --bin DIR      where the `pob` symlink goes (must be on the PATH)
-#   --build        rebuild before installing, even if a build is already there
+#   --no-build     install the build already there instead of building first
+#                  (building is skipped under sudo too, so it is not done as root)
 #   --uninstall    remove an install this script made
 
 set -euo pipefail
@@ -40,16 +41,17 @@ usage() {
 Installs what this folder builds and puts the \`pob\` command on the PATH.
 
 Usage:
-  ./install.sh                 # install what SYSTEM says (building if needed)
+  ./install.sh                 # build what SYSTEM says, then install it
   sudo ./install.sh            # everyone (Linux: /opt/pob + /usr/local/bin)
-  ./install.sh --build         # rebuild first, then install
+  ./install.sh --no-build      # install the build already there
   ./install.sh --uninstall     # take it back off again
 
 Options:
   --os OS        macos | linux-x11    (default: the SYSTEM file)
   --prefix DIR   where the app goes   (macOS: the folder Pob.app goes in)
   --bin DIR      where the pob symlink goes (must be on the PATH)
-  --build        rebuild before installing, even if a build is already there
+  --no-build     install the build already there instead of building first
+                 (building is skipped under sudo too, so it is not done as root)
   --uninstall    remove an install this script made
 EOF
 }
@@ -59,7 +61,7 @@ EOF
 SYSTEM=""
 PREFIX=""
 BIN_DIR=""
-BUILD=0
+BUILD=1
 UNINSTALL=0
 
 while [ $# -gt 0 ]; do
@@ -79,7 +81,8 @@ while [ $# -gt 0 ]; do
         --bin)
             [ $# -ge 2 ] || { echo "❌ --bin needs a directory"; exit 1; }
             BIN_DIR="$2"; shift 2 ;;
-        --build) BUILD=1; shift ;;
+        --build) BUILD=1; shift ;;   # the default; still taken for old habits
+        --no-build) BUILD=0; shift ;;
         --uninstall) UNINSTALL=1; shift ;;
         -h|--help) usage; exit 0 ;;
         *) echo "❌ Unknown option: $1 (try --help)"; exit 1 ;;
@@ -122,8 +125,11 @@ if [ "$SYSTEM" = "linux-x11" ]; then
     [ -n "$BIN_DIR" ] && ARGS+=(--bin "$BIN_DIR")
     [ "$UNINSTALL" -eq 1 ] && ARGS+=(--uninstall)
 
-    if [ "$BUILD" -eq 1 ] && [ "$UNINSTALL" -eq 0 ]; then
-        echo "🔨 Rebuilding the Linux/X11 shell…"
+    # Not as root: that would leave root-owned objects all over the worktree, and
+    # the sudo is for writing /opt, not for the compiler. linux-x11/install.sh
+    # still builds dist/Pob when there is none.
+    if [ "$BUILD" -eq 1 ] && [ "$UNINSTALL" -eq 0 ] && [ "$(id -u)" -ne 0 ]; then
+        echo "🔨 Building the Linux/X11 shell…"
         "$SCRIPT_DIR/linux-x11/build.sh"
     fi
 
@@ -224,6 +230,11 @@ do
     fi
 done
 
+# Under sudo a build already there is installed as it is (see below).
+if [ "$(id -u)" -eq 0 ] && [ -n "$SRC_APP" ]; then
+    BUILD=0
+fi
+
 if [ "$BUILD" -eq 1 ] || [ -z "$SRC_APP" ]; then
     # Building as root would leave root-owned objects all over the worktree —
     # and the sudo is for writing /Applications, not for the compiler.
@@ -237,7 +248,7 @@ if [ "$BUILD" -eq 1 ] || [ -z "$SRC_APP" ]; then
     if [ -z "$SRC_APP" ]; then
         echo "🔨 No Pob.app built yet — building it…"
     else
-        echo "🔨 Rebuilding Pob.app…"
+        echo "🔨 Building Pob.app…"
     fi
     "$SCRIPT_DIR/macos/build.sh"
     SRC_APP="$SCRIPT_DIR/macos/macos_app/Pob.app"

@@ -37,7 +37,9 @@
 #   POB_MSB_NAME        the one sandbox to be, replacing whatever is under that
 #                       name (default: a new machine each launch, named
 #                       msb-<4 hex> the way an instance is named pb-<4 hex>)
-#   POB_MSB_IMAGE       image tag                        (default pob-msb:latest)
+#   POB_MSB_INSTANCE    the instance the guest comes up on (default: whatever
+#                       ~/.pob/INSTANCE names)
+#   POB_MSB_IMAGE       image tag                       (default pob-msb:latest)
 #   POB_MSB_CPUS        vCPUs                            (default 2)
 #   POB_MSB_MEMORY      guest memory                     (default 4G)
 #   POB_MSB_DISK        writable root disk               (default 12G)
@@ -50,7 +52,7 @@
 #                       up, or the viewer command to open it with (default 0)
 #   POB_MSB_WEB_PORT    host port for the Pob server     (default: its own)
 #   POB_MSB_MCP_PORT    host port for the MCP server     (default: its own)
-#   POB_MSB_FULLSCREEN  1 to start Pob over the whole guest screen
+#   POB_MSB_FULLSCREEN  1 (the default) to start Pob over the whole guest screen, 0 for a window
 #   POB_MSB_START       1 to run the macro once it is up
 #   POB_MSB_MACROPSL    macro to run instead of the instance's own
 #   POB_MSB_REBUILD     1 to rebuild the guest image even if one is cached
@@ -77,7 +79,7 @@ CPUS="${POB_MSB_CPUS:-2}"
 MEMORY="${POB_MSB_MEMORY:-4G}"
 DISK="${POB_MSB_DISK:-12G}"
 GEOMETRY="${POB_MSB_GEOMETRY:-1024x768x24}"
-FULLSCREEN="${POB_MSB_FULLSCREEN:-0}"
+FULLSCREEN="${POB_MSB_FULLSCREEN:-1}"
 VNC_PASSWORD="${POB_MSB_VNC_PASSWORD-}"
 VIEWER="${POB_MSB_VIEWER:-0}"
 START="${POB_MSB_START:-0}"
@@ -482,7 +484,12 @@ VNC_GUEST=5900
 # what the guest reads at boot is the copy of this file that goes in with it.
 # Read here rather than inside the geometry block below, which is one of the two
 # things that want it — the other is the record this launch leaves for `pob`.
-INSTANCE_ID="$(tr -d ' \t\r\n' < "$POB_HOME/INSTANCE" 2>/dev/null || true)"
+#
+# POB_MSB_INSTANCE names one instead — what `pob vm start` uses to bring a
+# machine back on the instance it was on, without pointing this machine's
+# INSTANCE somewhere else to do it. It goes into the guest as well, where run.sh
+# writes it over the copied INSTANCE.
+INSTANCE_ID="${POB_MSB_INSTANCE:-$(tr -d ' \t\r\n' < "$POB_HOME/INSTANCE" 2>/dev/null || true)}"
 
 # ── the screen the frame has to fit on ───────────────────────────────────────
 # 1024x768 is the screen unless a launch says otherwise: small enough that the
@@ -506,10 +513,12 @@ FRAME_W="$(json_number "$INSTANCE_JSON" window_width 0)"
 FRAME_H="$(json_number "$INSTANCE_JSON" window_height 0)"
 SCREEN_W="${GEOMETRY%%x*}"
 SCREEN_H="${GEOMETRY#*x}"; SCREEN_H="${SCREEN_H%%x*}"
+# A fullscreen Pob — the default here — is the screen, whatever size the window
+# was left at, so there is nothing for that window to not fit on.
 case "$SCREEN_W$SCREEN_H" in
     *[!0-9]*|"") ;;   # a geometry this cannot read is one to hand over as it is
     *)
-        if [ "$((FRAME_W + 120))" -gt "$SCREEN_W" ] || [ "$((FRAME_H + 160))" -gt "$SCREEN_H" ]; then
+        if [ "$FULLSCREEN" != "1" ] && { [ "$((FRAME_W + 120))" -gt "$SCREEN_W" ] || [ "$((FRAME_H + 160))" -gt "$SCREEN_H" ]; }; then
             echo "⚠️  $INSTANCE_ID was left at ${FRAME_W}x${FRAME_H}, which does not fit on a ${SCREEN_W}x${SCREEN_H} screen —"
             echo "    the frame will be clipped, and clicks past the edge will land on nothing."
             echo "    Resize the window to $((SCREEN_W - 120))x$((SCREEN_H - 160)) or smaller, or give the"
@@ -594,6 +603,7 @@ msb run -d --replace --name "$NAME" "$IMAGE" --pull never \
     --env "POB_MSB_FULLSCREEN=$FULLSCREEN" \
     --env "POB_MSB_VNC_PORT=$VNC_GUEST" \
     --env "POB_MSB_VNC_PASSWORD=$VNC_PASSWORD" \
+    --env "POB_MSB_INSTANCE=$INSTANCE_ID" \
     --quiet >/dev/null ||
     die "microsandbox could not start the VM — \`msb doctor\` says whether this host can."
 

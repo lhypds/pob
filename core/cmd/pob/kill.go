@@ -157,7 +157,7 @@ func stopVM(vm msbVM) {
 	if err := msbStop(vm.Name); err != nil {
 		fail("could not stop %s: %v", vm.Name, err)
 	}
-	fmt.Printf("%s is stopped. `pob launch --msb` starts another.\n", vm.Name)
+	fmt.Printf("%s is stopped. `pob vm start %s` brings it back.\n", vm.Name, vm.Name)
 }
 
 // cmdRelaunch is `pob relaunch`: the instance quit and started again, on the

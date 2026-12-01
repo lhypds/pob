@@ -14,7 +14,7 @@ Tools (Swift) on macOS, GTK 3 development libraries on Linux (see
 ./restart.sh    # rebuild and relaunch in the background (logs to ~/.pob/app.log)
 ./stop.sh       # stop the app and the core process
 ./build.sh      # release build (the dist/Pob folder a release zip is made of)
-./install.sh    # install that build on this machine (--build to rebuild first)
+./install.sh    # build and install on this machine (--no-build to skip the build)
 ./uninstall.sh  # remove it again — ~/.pob is left alone
 ./keyboard.sh   # build and run Pob Keyboard (its own Go module, not built
                 # by the scripts above)
