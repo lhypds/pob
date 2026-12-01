@@ -307,6 +307,17 @@ public static class CoreBridge
                 if (id != null) RespondEmpty(id);
                 break;
 
+            // The toolbar Screenshot button's capture, saved; put on the
+            // clipboard so it pastes straight away. Never sent for a macro's
+            // takeScreenshot().
+            case "ui.copyImage":
+            {
+                string path = MemberString(parameters, "path", "");
+                Application.Current?.Dispatcher.BeginInvoke(() => Pob.Views.ContentView.CopyImageToClipboard(path));
+                if (id != null) RespondEmpty(id);
+                break;
+            }
+
             // The three the `pob` CLI sets. Each does what the toolbar button
             // does; the reply says only that this shell knows the method, which
             // is the answer the terminal is waiting on — an older shell falls

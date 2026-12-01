@@ -48,7 +48,7 @@ public static class AppState
     public static bool IsFullscreen;
 
     // "Hide Menu": the toolbar window goes off screen — titlebar, window
-    // buttons and all — and a small black dot in the content's top-right
+    // buttons and all — and a small grey dot in the content's top-right
     // corner is the whole of Pob left to press. Like fullscreen it belongs to
     // the run rather than to the instance: nothing is written to
     // instance.json, so the next launch comes up with its toolbar rather than
@@ -61,8 +61,8 @@ public static class AppState
     // is dragged by it as well as pressed. Shared by the ContentView that draws
     // it and the OverlayWindow that has to keep those pixels live while the
     // clicks around them pass through.
-    public const double MenuDotInset = 20;
-    public const double MenuDotDiameter = 8;
+    public const double MenuDotInset = 14;
+    public const double MenuDotDiameter = 5;
     public const double MenuDotHit = 20;
 
     // The dot is on screen whenever the toolbar window is not: a hidden menu
@@ -157,7 +157,7 @@ public static class AppState
 
     // Takes the toolbar window off the screen — titlebar, window buttons and
     // all — and brings it back. What is left is the content overlay and a small
-    // black dot in its top-right corner (ContentView draws it, OverlayWindow
+    // grey dot in its top-right corner (ContentView draws it, OverlayWindow
     // keeps its pixels live), and clicking the dot brings it all back.
     //
     // Nothing moves: the two windows are separate here, so the content stands

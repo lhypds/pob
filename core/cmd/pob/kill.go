@@ -8,6 +8,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -42,12 +43,51 @@ func cmdKill(root string, opts killOptions) {
 		killNamed(root, opts.target)
 		return
 	}
+	// At a terminal, the running instances are listed and ticked — shown even
+	// with one, since it says which is about to be quit. Without one, it is the
+	// current instance, which is what `pob kill` always meant in a script.
+	if isTerminal(os.Stdin) {
+		killPicked(root)
+		return
+	}
 	inst := theInstance(root)
 	if !inst.Running {
 		fmt.Printf("Pob is not running (instance %s).\n", inst.ID)
 		return
 	}
 	stopInstance(root, inst)
+}
+
+// killPicked lists the instances running on this desktop and quits the ones
+// ticked (space ticks, a for all, enter quits).
+func killPicked(root string) {
+	var running []*Instance
+	var infos []storage.InstanceInfo
+	state := map[string]bool{}
+	for _, info := range storage.ListInstances(root) {
+		if inst := loadInstance(root, info.ID); inst != nil && inst.Running {
+			running = append(running, inst)
+			infos = append(infos, info)
+			state[info.ID] = true
+		}
+	}
+	if len(running) == 0 {
+		fmt.Println("Pob is not running.")
+		return
+	}
+	picked := pickInstances("Which instances to kill?", "kill", infos, state, nil,
+		indexOfInstance(infos, storage.ResolveInstanceID(root)))
+	if len(picked) == 0 {
+		fmt.Println("Cancelled.")
+		return
+	}
+	for _, info := range picked {
+		for _, inst := range running {
+			if inst.ID == info.ID {
+				stopInstance(root, inst)
+			}
+		}
+	}
 }
 
 // killNamed stops what the name names. An instance is stopped wherever it is

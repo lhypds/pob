@@ -78,6 +78,11 @@ enum PermissionsService {
 
     // MARK: - The alert
 
+    /// Every permission Pob needs, as a list: a green check beside each one
+    /// granted, an "Open Settings" button beside each one not. The buttons open
+    /// their pane without closing the alert, and the list is re-read every
+    /// second while it is up, so switching Accessibility on turns its row green
+    /// in place. Screen Recording only reads as granted after a relaunch.
     private static func showAlert(missing: [Permission]) {
         let alert = NSAlert()
         alert.alertStyle = .warning
@@ -86,10 +91,7 @@ enum PermissionsService {
             : "Pob needs Accessibility and Screen Recording access"
 
         var text = "macOS is not granting it to this copy of Pob, and neither one fails loudly — "
-            + "an ungranted click is dropped on its way out, and an ungranted capture comes back as the desktop picture.\n"
-        for permission in missing {
-            text += "\n• \(permission.name) — \(permission.detail)"
-        }
+            + "an ungranted click is dropped on its way out, and an ungranted capture comes back as the desktop picture."
         // The way out of a grant macOS is holding against a copy of Pob that no
         // longer exists. Only worth offering for the bundle: a dev binary has no
         // identity of its own to reset, it borrows the terminal's.
@@ -102,36 +104,165 @@ enum PermissionsService {
         }
         alert.informativeText = text
 
-        // Built as a pair so the button that was clicked maps to its action by
-        // position — the reset button is not always there to count on.
-        var actions: [() -> Void] = []
-
-        alert.addButton(withTitle: "Open System Settings")
-        actions.append { openSettings(for: missing) }
-
-        if let bundleID {
-            alert.addButton(withTitle: "Reset Permissions and Quit")
-            actions.append { resetAndQuit(bundleID: bundleID) }
-        }
-
+        // NSAlert stacks its own buttons one above the other whenever it has an
+        // accessory view, so the real ones live in the accessory view, side by
+        // side: Continue on the left, Reset on the right. The alert keeps one
+        // hidden button of its own (it adds an OK if it has none), and a hidden
+        // button takes up no room.
         alert.addButton(withTitle: "Continue Anyway")
-        actions.append {
-            AppLogger.error("Permissions: continuing without \(missing.map(\.name).joined(separator: ", "))")
+        alert.buttons[0].isHidden = true
+        alert.buttons[0].keyEquivalent = ""
+
+        let continueResponse = NSApplication.ModalResponse.alertFirstButtonReturn
+        let resetResponse = NSApplication.ModalResponse.alertSecondButtonReturn
+        var targets: [ButtonTarget] = []
+        func button(_ title: String, _ response: NSApplication.ModalResponse) -> NSButton {
+            let target = ButtonTarget { NSApp.stopModal(withCode: response) }
+            targets.append(target)
+            let button = NSButton(title: title, target: target, action: #selector(ButtonTarget.fire))
+            button.bezelStyle = .rounded
+            button.controlSize = .large
+            return button
         }
 
-        let clicked = alert.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
-        if actions.indices.contains(clicked) { actions[clicked]() }
+        let continueButton = button("Continue Anyway", continueResponse)
+        // Return continues: a stray key press should never quit Pob.
+        continueButton.keyEquivalent = "\r"
+        var buttons = [continueButton]
+        if bundleID != nil {
+            buttons.append(button("Reset Permissions and Quit", resetResponse))
+        }
+        let buttonRow = NSStackView(views: buttons)
+        buttonRow.orientation = .horizontal
+        buttonRow.distribution = .fillEqually
+        buttonRow.spacing = 8
+
+        let list = PermissionList(permissions: [.accessibility, .screenRecording])
+        let content = NSStackView(views: [list.view, buttonRow])
+        content.orientation = .vertical
+        content.alignment = .leading
+        content.spacing = 20
+        content.translatesAutoresizingMaskIntoConstraints = false
+        buttonRow.widthAnchor.constraint(equalTo: list.view.widthAnchor).isActive = true
+        let container = NSView()
+        container.addSubview(content)
+        NSLayoutConstraint.activate([
+            content.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            content.topAnchor.constraint(equalTo: container.topAnchor),
+        ])
+        container.frame.size = content.fittingSize
+        alert.accessoryView = container
+
+        let refresh = {
+            list.refresh()
+            continueButton.title = self.missing.isEmpty ? "Continue" : "Continue Anyway"
+        }
+        refresh()
+        // .common so it fires inside runModal's modal-panel run loop mode.
+        let timer = Timer(timeInterval: 1, repeats: true) { _ in refresh() }
+        RunLoop.main.add(timer, forMode: .common)
+        defer { timer.invalidate() }
+
+        let response = withExtendedLifetime(targets) { alert.runModal() }
+        if response == resetResponse, let bundleID {
+            resetAndQuit(bundleID: bundleID)
+        } else {
+            let missing = self.missing
+            if !missing.isEmpty {
+                AppLogger.error("Permissions: continuing without \(missing.map(\.name).joined(separator: ", "))")
+            }
+        }
     }
 
-    private static func openSettings(for missing: [Permission]) {
+    /// The rows of the alert's accessory view, one per permission.
+    private final class PermissionList {
+        let view: NSView
+        private var rows: [(permission: Permission, status: NSImageView, button: NSButton)] = []
+        private var targets: [ButtonTarget] = []
+
+        init(permissions: [Permission]) {
+            let width: CGFloat = 420
+            let stack = NSStackView()
+            stack.orientation = .vertical
+            stack.alignment = .leading
+            stack.spacing = 12
+
+            for permission in permissions {
+                let status = NSImageView()
+                status.translatesAutoresizingMaskIntoConstraints = false
+                status.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 16, weight: .regular)
+                NSLayoutConstraint.activate([
+                    status.widthAnchor.constraint(equalToConstant: 20),
+                    status.heightAnchor.constraint(equalToConstant: 20),
+                ])
+
+                let name = NSTextField(labelWithString: permission.name)
+                name.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
+
+                let detail = NSTextField(wrappingLabelWithString: permission.detail.prefix(1).uppercased()
+                    + permission.detail.dropFirst())
+                detail.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+                detail.textColor = .secondaryLabelColor
+                detail.preferredMaxLayoutWidth = width - 150
+
+                let texts = NSStackView(views: [name, detail])
+                texts.orientation = .vertical
+                texts.alignment = .leading
+                texts.spacing = 2
+
+                let target = ButtonTarget { PermissionsService.openSettings(for: permission) }
+                targets.append(target)
+                let button = NSButton(title: "Open Settings", target: target, action: #selector(ButtonTarget.fire))
+                button.bezelStyle = .rounded
+                button.setContentHuggingPriority(.required, for: .horizontal)
+                button.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+                let row = NSStackView(views: [status, texts, button])
+                row.orientation = .horizontal
+                row.alignment = .top
+                row.spacing = 8
+                row.translatesAutoresizingMaskIntoConstraints = false
+                stack.addArrangedSubview(row)
+                row.widthAnchor.constraint(equalToConstant: width).isActive = true
+
+                rows.append((permission, status, button))
+            }
+
+            view = stack
+            refresh()
+        }
+
+        func refresh() {
+            for row in rows {
+                let granted = row.permission.isGranted
+                if granted {
+                    row.status.image = NSImage(systemSymbolName: "checkmark.circle.fill",
+                                               accessibilityDescription: "Granted")
+                    row.status.contentTintColor = .systemGreen
+                } else {
+                    row.status.image = NSImage(systemSymbolName: "circle",
+                                               accessibilityDescription: "Not granted")
+                    row.status.contentTintColor = .tertiaryLabelColor
+                }
+                row.button.isHidden = granted
+            }
+        }
+    }
+
+    private final class ButtonTarget: NSObject {
+        let action: () -> Void
+        init(_ action: @escaping () -> Void) { self.action = action }
+        @objc func fire() { action() }
+    }
+
+    private static func openSettings(for permission: Permission) {
         // Asking first matters for Screen Recording: an app that has never
         // asked has no row in that pane to switch on. Accessibility takes any
         // app added with +, so it needs nothing beforehand.
-        if missing.contains(where: { if case .screenRecording = $0 { return true } else { return false } }) {
+        if permission == .screenRecording {
             _ = CGRequestScreenCaptureAccess()
         }
-        // One destination, opened last so it is the window in front.
-        NSWorkspace.shared.open(missing[0].settingsURL)
+        NSWorkspace.shared.open(permission.settingsURL)
     }
 
     // MARK: - Reset

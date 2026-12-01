@@ -381,15 +381,14 @@ static gboolean on_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
         }
     }
 
-    // What a hidden menu or fullscreen leaves on screen: a small black dot in
-    // the top-right corner, and the only way back to the toolbar. The white
-    // ring is what makes it findable — the dot sits over whatever application
-    // the frame is parked on, and a bare black circle on a dark window is a dot
-    // nobody can find again.
+    // What a hidden menu or fullscreen leaves on screen: a small grey dot in
+    // the top-right corner, and the only way back to the toolbar. Solid
+    // #8E8EA0, with a faint white ring so it can be found over a dark window.
+    // The macOS shell leaves the ring off — its windows have a shadow.
     if (app_menu_dot_shown()) {
         double cx = W - POB_MENU_DOT_INSET, cy = POB_MENU_DOT_INSET;
         double r = POB_MENU_DOT_DIAMETER / 2.0;
-        cairo_set_source_rgba(cr, 0, 0, 0, 0.85);
+        cairo_set_source_rgb(cr, 0x8E / 255.0, 0x8E / 255.0, 0xA0 / 255.0);
         cairo_arc(cr, cx, cy, r, 0, 2 * G_PI);
         cairo_fill(cr);
         cairo_set_source_rgba(cr, 1, 1, 1, 0.5);

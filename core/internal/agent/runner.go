@@ -75,10 +75,11 @@ func (r *Runner) setCurrentSession(id string) {
 	r.mu.Unlock()
 }
 
-// TakeScreenshot handles the toolbar screenshot button: flash, capture and
-// save under <instance>/screenshots/. While recording it also appends
-// takeScreenshot() to the macro so replay repeats the capture. Ignored
-// during a session — the session owns the capture pipeline then.
+// TakeScreenshot handles the toolbar screenshot button: flash, capture, save
+// under <instance>/screenshots/ and copy the picture to the clipboard. While
+// recording it also appends takeScreenshot() to the macro so replay repeats
+// the capture — a replayed takeScreenshot() saves, but leaves the clipboard
+// alone. Ignored during a session — the session owns the capture pipeline then.
 func (r *Runner) TakeScreenshot() {
 	r.mu.Lock()
 	busy := r.running
@@ -93,8 +94,9 @@ func (r *Runner) TakeScreenshot() {
 		applog.Error("Screenshot button: capture failed")
 		return
 	}
-	r.store.SaveUserScreenshot(shot)
-	applog.Log("Screenshot saved")
+	path := r.store.SaveUserScreenshot(shot)
+	r.br.CopyImageToClipboard(path)
+	applog.Log("Screenshot saved and copied")
 }
 
 // Stop cancels the running session, if any.

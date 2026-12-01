@@ -25,8 +25,8 @@
 // content's top-right corner; the box that takes the click is a good deal wider
 // than the dot — it is small on purpose, and the window is dragged by it as
 // well as pressed. Logical pixels.
-#define POB_MENU_DOT_INSET 20
-#define POB_MENU_DOT_DIAMETER 8
+#define POB_MENU_DOT_INSET 14
+#define POB_MENU_DOT_DIAMETER 5
 #define POB_MENU_DOT_HIT 20
 
 typedef struct AppState {
@@ -60,7 +60,7 @@ typedef struct AppState {
     gboolean is_fullscreen;
 
     // "Hide Menu": the headerbar comes off the window — toolbar, title and
-    // window buttons with it — and a small black dot in the content's top-right
+    // window buttons with it — and a small grey dot in the content's top-right
     // corner is the whole of Pob left on the screen. Like fullscreen it belongs
     // to the run rather than to the instance: nothing is written to
     // instance.json, so the next launch comes up with its toolbar rather than

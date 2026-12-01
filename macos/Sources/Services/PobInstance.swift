@@ -302,8 +302,8 @@ final class PobInstance: NSObject, ObservableObject {
     /// which is a good deal wider than the dot — it is small on purpose, and
     /// the window is dragged by it as well as pressed.
     enum MenuDot {
-        static let inset: CGFloat = 20
-        static let diameter: CGFloat = 8
+        static let inset: CGFloat = 14
+        static let diameter: CGFloat = 5
         static let hit: CGFloat = 20
     }
 

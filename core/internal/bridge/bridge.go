@@ -288,6 +288,13 @@ func (b *Bridge) FlashScreenshot() {
 	_, _ = b.ipc.Call("ui.flash", nil)
 }
 
+// CopyImageToClipboard asks the shell to put the PNG at path on the system
+// clipboard — the toolbar Screenshot button's capture, so it can be pasted
+// straight away. A notification: nothing waits on the clipboard.
+func (b *Bridge) CopyImageToClipboard(path string) {
+	b.ipc.Notify("ui.copyImage", map[string]any{"path": path})
+}
+
 // SetWindowLock locks or unlocks the window — the toolbar's lock button,
 // pressed from somewhere else. What the shell does with it is the whole of
 // what the button does: the frame is held to its size, what it frames travels

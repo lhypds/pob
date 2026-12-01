@@ -7,6 +7,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
 namespace Pob.Views;
@@ -50,7 +51,9 @@ public class ContentView : FrameworkElement
         Color.FromArgb((byte)(255 * 0.08), AppState.Accent.R, AppState.Accent.G, AppState.Accent.B)));
     private static readonly Brush BlueStroke = Freeze(new SolidColorBrush(AppState.Accent));
     private static readonly Pen BluePen = FreezePen(new Pen(BlueStroke, 1));
-    private static readonly Brush DotFill = Freeze(new SolidColorBrush(Color.FromArgb(217, 0, 0, 0)));
+    // The corner dot: solid grey (#8E8EA0) with a faint white ring. The macOS
+    // shell leaves the ring off — its windows have a shadow to stand out by.
+    private static readonly Brush DotFill = Freeze(new SolidColorBrush(Color.FromRgb(0x8E, 0x8E, 0xA0)));
     private static readonly Pen DotRing = FreezePen(
         new Pen(Freeze(new SolidColorBrush(Color.FromArgb(128, 255, 255, 255))), 1));
     private static readonly Typeface LabelFont =
@@ -271,11 +274,9 @@ public class ContentView : FrameworkElement
         dc.Pop();
         dc.Pop();
 
-        // What a hidden menu or fullscreen leaves on screen: a small black dot
-        // in the top-right corner, and the only way back to the toolbar. The white
-        // ring is what makes it findable — the dot sits over whatever
-        // application the frame is parked on, and a bare black circle on a dark
-        // window is a dot nobody can find again.
+        // What a hidden menu or fullscreen leaves on screen: a small grey dot
+        // in the top-right corner, and the only way back to the toolbar. Solid
+        // #8E8EA0, with a faint white ring so it can be found over a dark window.
         if (AppState.IsMenuDotShown)
         {
             var center = new Point(w - AppState.MenuDotInset, AppState.MenuDotInset);
@@ -295,6 +296,25 @@ public class ContentView : FrameworkElement
     // ── input ───────────────────────────────────────────────────────────────
 
     // Also used by the toolbar's instance-id badge.
+    public static void CopyImageToClipboard(string path)
+    {
+        try
+        {
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad; // let go of the file
+            image.UriSource = new Uri(path);
+            image.EndInit();
+            image.Freeze();
+            Clipboard.SetImage(image);
+        }
+        catch (Exception ex)
+        {
+            // Unreadable file, or the clipboard transiently locked by another process.
+            AppLogger.Error($"Screenshot: could not copy {path} to the clipboard: {ex.Message}");
+        }
+    }
+
     public static void CopyToClipboard(string text)
     {
         try

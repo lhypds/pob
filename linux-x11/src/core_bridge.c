@@ -350,6 +350,25 @@ static void dispatch(JsonObject *msg) {
         content_view_flash();
         if (id) core_bridge_respond_empty(id);
 
+    // The toolbar Screenshot button's capture, saved; put on the clipboard so
+    // it pastes straight away. Never sent for a macro's takeScreenshot().
+    } else if (g_str_equal(method, "ui.copyImage")) {
+        const gchar *path = params
+            ? json_object_get_string_member_with_default(params, "path", "")
+            : "";
+        GError *err = NULL;
+        GdkPixbuf *pixbuf = gdk_pixbuf_new_from_file(path, &err);
+        if (pixbuf) {
+            GtkClipboard *cb = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
+            gtk_clipboard_set_image(cb, pixbuf);
+            gtk_clipboard_store(cb);
+            g_object_unref(pixbuf);
+        } else {
+            app_logger_error("Screenshot: could not read %s to copy it: %s", path, err ? err->message : "?");
+            g_clear_error(&err);
+        }
+        if (id) core_bridge_respond_empty(id);
+
     // The three the `pob` CLI sets. Each does what the toolbar button does; the
     // reply says only that this shell knows the method, which is the answer the
     // terminal is waiting on — an older shell falls through to the error below.

@@ -317,6 +317,20 @@ final class CoreBridge: ObservableObject {
             DispatchQueue.main.async { self.flashTick += 1 }
             if let id { respond(id: id, result: [:]) }
 
+        // The toolbar Screenshot button's capture, saved; put on the clipboard
+        // so it pastes straight away. Never sent for a macro's takeScreenshot().
+        case "ui.copyImage":
+            let path = params["path"] as? String ?? ""
+            DispatchQueue.main.async {
+                guard let image = NSImage(contentsOfFile: path) else {
+                    AppLogger.error("Screenshot: could not read \(path) to copy it")
+                    return
+                }
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.writeObjects([image])
+            }
+            if let id { respond(id: id, result: [:]) }
+
         // The three the CLI sets. Answered as soon as the command is handed to
         // the view rather than after it has been applied: what the caller is
         // waiting to hear is that this shell knows the method — an older one

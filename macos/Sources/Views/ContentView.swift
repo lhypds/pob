@@ -767,18 +767,13 @@ private class MenuDotNSView: NSView {
         addCursorRect(bounds, cursor: .openHand)
     }
 
-    /// Black, with a faint white ring: the dot sits over whatever application
-    /// the frame is parked on, and a bare black circle on a dark window is a dot
-    /// nobody can find again.
+    /// A small solid grey dot (#8E8EA0), no ring: the window's own shadow sets
+    /// it off. The Linux and Windows shells draw a faint white ring instead.
     override func draw(_: NSRect) {
         let d = PobInstance.MenuDot.diameter
         let rect = NSRect(x: (bounds.width - d) / 2, y: (bounds.height - d) / 2, width: d, height: d)
-        NSColor.black.withAlphaComponent(0.85).setFill()
+        NSColor(srgbRed: 0x8E / 255.0, green: 0x8E / 255.0, blue: 0xA0 / 255.0, alpha: 1).setFill()
         NSBezierPath(ovalIn: rect).fill()
-        let ring = NSBezierPath(ovalIn: rect.insetBy(dx: 0.5, dy: 0.5))
-        ring.lineWidth = 1
-        NSColor.white.withAlphaComponent(0.5).setStroke()
-        ring.stroke()
     }
 
     override func mouseDown(with _: NSEvent) {

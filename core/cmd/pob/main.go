@@ -155,6 +155,16 @@ Commands:
                      to go — unless --yes. settings.json stays
   status             Live status of the instance
   sessions           List every instance's sessions, under a heading each
+  inst, instance [list] [instance]
+                     List every instance and tick some (arrow keys or j/k,
+                     space to tick, a for all, enter), then pick what to do
+                     with them: show info, start, restart, kill, or delete —
+                     start offered when one is stopped, restart and kill when
+                     one is running. A name shows that one's info directly
+  viewer [instance]  Pick a running instance from the list and open its /view
+                     page in the browser. --no-open only prints the address
+  config             Open ~/.pob/settings.json in vim
+  log                Follow ~/.pob/app.log as it grows (tail -f), until Ctrl-C
   check              Read src/main.macro.psl and the files it calls, and look
                      over what a run needs of this machine — psl, what psl fills
                      slots with, the app and the core behind it, settings.json.
@@ -186,7 +196,9 @@ Commands:
                      button — and print the address to open in VLC (needs ffmpeg)
   stream stop        Stop the stream
   stream             Say whether it is streaming, and where
-  kill, shutdown     Quit the running instance: the app and its core
+  kill, shutdown     Quit running instances: the app and its core. At a
+                     terminal it lists the running ones to tick (space, a for
+                     all, enter to kill); in a script it is the current one
   kill <name>        Stop what that name is running, from the listing a bare pob
                      prints: an instance id or name, stopped wherever it is
                      running — this machine, a microVM, or both — or a sandbox
@@ -361,6 +373,18 @@ func main() {
 
 	case "sessions":
 		listSessionsCmd(root)
+
+	case "config":
+		cmdConfig(root, args[1:])
+
+	case "log", "logs":
+		cmdLog(root, args[1:])
+
+	case "instance", "instances", "inst":
+		cmdInstance(root, args[1:])
+
+	case "viewer":
+		cmdViewer(root, parseViewerArgs(args[1:]))
 
 	case "status":
 		showStatus(runningInstance(root))
