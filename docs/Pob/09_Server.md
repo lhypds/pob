@@ -22,6 +22,20 @@ The port is yours to set: `server_port` in `settings.json`, or
 `POB_SERVER_PORT` in the environment. It is the same on every machine unless
 someone changes it, so the address can be typed from memory.
 
+**Every instance gets its own ports.** Each instance takes a pair — its
+[MCP server](08_MCP.md) and this server — and the next instance on the machine
+takes the pair two above:
+
+| Instance | MCP    | Pob server |
+|----------|--------|------------|
+| 1st      | `8032` | `8033`     |
+| 2nd      | `8034` | `8035`     |
+| 3rd      | `8036` | `8037`     |
+
+An instance takes the lowest pair whose ports are both free, so a pair freed by
+a closed instance goes to the next one to start. `pob status` and the instance
+badge always give the ports that instance actually got.
+
 **The server listens on every network interface**, so anyone on the same
 network who knows the address can move this machine's pointer and type on it.
 That is the point of it — but it is also why `"server": false` in
@@ -68,7 +82,7 @@ Three pages sit around it, all part of the [Web UI](12_Web%20UI.md):
 `/status` answers with the index page's own facts as JSON, for anything that
 would rather read them than look at them.
 
-Since one instance runs, the two pages answer without the instance in the path
+Since each server fronts one instance, the two pages answer without the instance in the path
 as well: `http://192.168.1.40:8033/control` reaches the same page. So does a
 command POSTed to the bare root — that is a client that already has the
 address, and it has always worked.

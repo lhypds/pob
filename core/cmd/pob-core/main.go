@@ -10,9 +10,11 @@ package main
 
 import (
 	"flag"
+	"net"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"syscall"
 	"time"
@@ -100,6 +102,16 @@ func main() {
 		runner.TakeScreenshot()
 	})
 
+	// Several instances can run on one machine, and each needs ports of its
+	// own: the first takes mcp_port and server_port (8032 and 8033), the second
+	// the pair two above (8034 and 8035), and so on. The slot is picked once,
+	// here, as the lowest one whose ports are both free, so an instance's MCP
+	// and Pob server always sit side by side.
+	cfg.PortSlot = pickPortSlot(cfg)
+	if cfg.PortSlot > 0 {
+		applog.Logf("Ports: slot %d (MCP %d, server %d)", cfg.PortSlot, cfg.MCPPort(), cfg.ServerPort())
+	}
+
 	// The MCP server starts with the instance, on the port a client's config
 	// names: registering it is a thing done once, and a client that then finds
 	// nothing listening reports a broken server rather than a stopped one. So
@@ -184,4 +196,46 @@ func main() {
 	// Blocks until stdin closes — i.e. the shell exits — then we exit too.
 	client.Run()
 	stopInstance("shell disconnected")
+}
+
+// maxPortSlots is how many slots pickPortSlot tries — far more instances than
+// one machine runs.
+const maxPortSlots = 50
+
+// pickPortSlot finds the lowest slot whose ports — those of the servers that
+// are turned on — can all be bound, testing each the way its server binds it.
+// The ports are released again straight away; the servers take them a moment
+// later. With nothing free it falls back to slot 0, where the servers report
+// the port as taken.
+func pickPortSlot(cfg *config.Config) int {
+	mcpOn, srvOn := cfg.MCPEnabled(), cfg.ServerEnabled()
+	for slot := 0; slot < maxPortSlots; slot++ {
+		step := config.PortStep * slot
+		var held []net.Listener
+		free := true
+		try := func(addr string) {
+			if !free {
+				return
+			}
+			l, err := net.Listen("tcp", addr)
+			if err != nil {
+				free = false
+				return
+			}
+			held = append(held, l)
+		}
+		if mcpOn {
+			try(net.JoinHostPort(cfg.MCPHost(), strconv.Itoa(cfg.BaseMCPPort()+step)))
+		}
+		if srvOn {
+			try(":" + strconv.Itoa(cfg.BaseServerPort()+step))
+		}
+		for _, l := range held {
+			_ = l.Close()
+		}
+		if free {
+			return slot
+		}
+	}
+	return 0
 }

@@ -31,7 +31,16 @@ type Config struct {
 	// An empty one is resolved the way the app resolves it, so the CLI reaches
 	// the same files without a shell to tell it which they are.
 	InstanceID string
+	// PortSlot is this instance's place among the instances running on the
+	// machine, picked by pob-core at startup: slot 0 serves MCP on mcp_port
+	// and the Pob server on server_port (8032 and 8033), slot 1 on the pair
+	// two above (8034 and 8035), and so on. See PortStep.
+	PortSlot int
 }
+
+// PortStep is how far apart two instances' ports are: each instance takes a
+// pair, MCP and Pob server, so the next instance starts two ports up.
+const PortStep = 2
 
 var defaults = map[string]any{
 	"psl":                 psl.DefaultBinary,
@@ -445,11 +454,19 @@ func (c *Config) ImageScale() float64 {
 // with it, since that page is served by the same server.
 func (c *Config) ServerEnabled() bool { return c.boolVal("server", true) }
 
-// ServerPort is the port this machine's Pob is reached through. It is the
+// ServerPort is the port this instance's Pob server is reached through:
+// server_port for the first instance on the machine, two more for each one
+// after it (see PortSlot). The base is the
 // same on every machine unless someone changes it, so the address can be
 // typed from memory. POB_SERVER_PORT overrides the setting, for a shell or a
 // .env that wants to pick it per launch.
 func (c *Config) ServerPort() int {
+	return c.BaseServerPort() + PortStep*c.PortSlot
+}
+
+// BaseServerPort is server_port as set, before this instance's PortSlot moves
+// it — the port the first instance on the machine takes.
+func (c *Config) BaseServerPort() int {
 	return c.portVal("server_port", "POB_SERVER_PORT", server.DefaultPort)
 }
 
@@ -469,11 +486,19 @@ func (c *Config) ViewFPS() float64 {
 // how a machine keeps the port closed.
 func (c *Config) MCPEnabled() bool { return c.boolVal("mcp", true) }
 
-// MCPPort is the port MCP clients reach this machine through. It is written
+// MCPPort is the port MCP clients reach this instance through: mcp_port for
+// the first instance on the machine, two more for each one after it (see
+// PortSlot). The base is written
 // into their config once and read from settings.json on every launch after
 // that, so it has to be the same port every time — POB_MCP_PORT overrides it
 // for a shell that wants to pick one per launch.
 func (c *Config) MCPPort() int {
+	return c.BaseMCPPort() + PortStep*c.PortSlot
+}
+
+// BaseMCPPort is mcp_port as set, before this instance's PortSlot moves it —
+// the port the first instance on the machine takes.
+func (c *Config) BaseMCPPort() int {
 	return c.portVal("mcp_port", "POB_MCP_PORT", mcpserver.DefaultPort)
 }
 
