@@ -32,9 +32,43 @@ enum PermissionsService {
         var isGranted: Bool {
             switch self {
             // What CGEvent.post needs.
-            case .accessibility: return AXIsProcessTrusted()
+            case .accessibility: return AXIsProcessTrusted() || canTapEvents()
             // What CGWindowListCreateImage / CGDisplayCreateImage need.
-            case .screenRecording: return CGPreflightScreenCaptureAccess()
+            case .screenRecording: return CGPreflightScreenCaptureAccess() || canReadOtherWindowNames()
+            }
+        }
+
+        /// AXIsProcessTrusted can keep answering false after Pob is switched on
+        /// in the Accessibility list while it runs. The window server decides
+        /// afresh whether an active (event-modifying) tap may be created, and it
+        /// only allows one with Accessibility. Mouse events, not keys, so the
+        /// attempt never touches Input Monitoring.
+        private func canTapEvents() -> Bool {
+            guard let tap = CGEvent.tapCreate(
+                tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
+                eventsOfInterest: CGEventMask(1 << CGEventType.mouseMoved.rawValue),
+                callback: { _, _, event, _ in Unmanaged.passUnretained(event) }, userInfo: nil
+            ) else { return false }
+            CFMachPortInvalidate(tap)
+            return true
+        }
+
+        /// CGPreflightScreenCaptureAccess answers from a cache that only
+        /// refreshes on relaunch, so a grant made while Pob is running would
+        /// not show. Window titles of other apps are only readable with Screen
+        /// Recording, and that check is live.
+        private func canReadOtherWindowNames() -> Bool {
+            guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID)
+                as? [[String: Any]] else { return false }
+            let ownPID = ProcessInfo.processInfo.processIdentifier
+            // Only ordinary app windows (layer 0) count: without the grant,
+            // macOS still hands out the names of Window Server's menubar and
+            // status windows and the Dock's wallpaper windows.
+            return windows.contains { window in
+                guard let pid = window[kCGWindowOwnerPID as String] as? pid_t, pid != ownPID,
+                      window[kCGWindowLayer as String] as? Int == 0,
+                      let name = window[kCGWindowName as String] as? String else { return false }
+                return !name.isEmpty
             }
         }
 
@@ -79,10 +113,10 @@ enum PermissionsService {
     // MARK: - The alert
 
     /// Every permission Pob needs, as a list: a green check beside each one
-    /// granted, an "Open Settings" button beside each one not. The buttons open
-    /// their pane without closing the alert, and the list is re-read every
-    /// second while it is up, so switching Accessibility on turns its row green
-    /// in place. Screen Recording only reads as granted after a relaunch.
+    /// granted, an "Open Settings" button beside each one not, which turns into
+    /// a green "Granted" once it is. The buttons open their pane without closing
+    /// the alert, and the list is re-read every second and whenever the alert
+    /// regains focus, so a switch flipped in System Settings shows in place.
     private static func showAlert(missing: [Permission]) {
         let alert = NSAlert()
         alert.alertStyle = .warning
@@ -126,11 +160,19 @@ enum PermissionsService {
         }
 
         let continueButton = button("Continue Anyway", continueResponse)
-        // Return continues: a stray key press should never quit Pob.
-        continueButton.keyEquivalent = "\r"
         var buttons = [continueButton]
+        var resetButton: NSButton?
         if bundleID != nil {
-            buttons.append(button("Reset Permissions and Quit", resetResponse))
+            let reset = button("Reset Permissions and Quit", resetResponse)
+            resetButton = reset
+            buttons.append(reset)
+        }
+        // The default (blue) button is the way out of the problem: Reset while
+        // something is missing, Continue once everything is granted.
+        func updateDefaultButton() {
+            let resetIsDefault = resetButton != nil && !self.missing.isEmpty
+            resetButton?.keyEquivalent = resetIsDefault ? "\r" : ""
+            continueButton.keyEquivalent = resetIsDefault ? "" : "\r"
         }
         let buttonRow = NSStackView(views: buttons)
         buttonRow.orientation = .horizontal
@@ -156,12 +198,21 @@ enum PermissionsService {
         let refresh = {
             list.refresh()
             continueButton.title = self.missing.isEmpty ? "Continue" : "Continue Anyway"
+            updateDefaultButton()
         }
         refresh()
         // .common so it fires inside runModal's modal-panel run loop mode.
         let timer = Timer(timeInterval: 1, repeats: true) { _ in refresh() }
         RunLoop.main.add(timer, forMode: .common)
-        defer { timer.invalidate() }
+        // Coming back from System Settings: re-check the moment the alert is
+        // focused again rather than waiting for the next tick.
+        let focusObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didBecomeKeyNotification, object: alert.window, queue: .main
+        ) { _ in refresh() }
+        defer {
+            timer.invalidate()
+            NotificationCenter.default.removeObserver(focusObserver)
+        }
 
         let response = withExtendedLifetime(targets) { alert.runModal() }
         if response == resetResponse, let bundleID {
@@ -217,9 +268,14 @@ enum PermissionsService {
                 button.setContentHuggingPriority(.required, for: .horizontal)
                 button.setContentCompressionResistancePriority(.required, for: .horizontal)
 
+                // The texts soak up the row's spare width, so every button sits
+                // flush against the trailing edge and the buttons line up
+                // whatever length each row's detail wraps to.
+                texts.setContentHuggingPriority(.defaultLow, for: .horizontal)
                 let row = NSStackView(views: [status, texts, button])
                 row.orientation = .horizontal
                 row.alignment = .top
+                row.distribution = .fill
                 row.spacing = 8
                 row.translatesAutoresizingMaskIntoConstraints = false
                 stack.addArrangedSubview(row)
@@ -244,7 +300,10 @@ enum PermissionsService {
                                                accessibilityDescription: "Not granted")
                     row.status.contentTintColor = .tertiaryLabelColor
                 }
-                row.button.isHidden = granted
+                // Granted: the button stays in place and turns green, so the
+                // row reads as done without the layout shifting.
+                row.button.title = granted ? "Granted" : "Open Settings"
+                row.button.bezelColor = granted ? .systemGreen : nil
             }
         }
     }

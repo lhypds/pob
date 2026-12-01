@@ -33,6 +33,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         createMenu()
 
+        // A quit from outside (System Settings' "Quit & Reopen" after a grant,
+        // `osascript … to quit`) while the permissions alert is up: AppKit's own
+        // handler tries to dismiss the alert through its built-in button, which
+        // the alert hides, and answers "User canceled" without quitting. Taking
+        // the event ourselves, the modal is ended first and then Pob quits.
+        NSAppleEventManager.shared().setEventHandler(
+            self, andSelector: #selector(handleQuitEvent(_:reply:)),
+            forEventClass: AEEventClass(kCoreEventClass), andEventID: AEEventID(kAEQuitApplication)
+        )
+
         // Monitors run for the full app lifetime — no start/stop needed.
         // Each instance handles its own click-through / non-click-through case.
         globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { _ in
@@ -48,6 +58,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // events it posts go nowhere. Nothing downstream can report that, so
         // the launch has to ask.
         PermissionsService.checkAtLaunch()
+    }
+
+    @objc private func handleQuitEvent(_: NSAppleEventDescriptor, reply _: NSAppleEventDescriptor) {
+        if NSApp.modalWindow != nil {
+            NSApp.abortModal()
+        }
+        // After the modal session has unwound, not from inside it.
+        DispatchQueue.main.async { NSApplication.shared.terminate(nil) }
     }
 
     func applicationWillTerminate(_: Notification) {
