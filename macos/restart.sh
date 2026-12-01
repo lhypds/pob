@@ -18,7 +18,7 @@ echo "🔨 Building macOS shell (Swift)..."
 
 echo "▶️  Launching Pob..."
 # Appended to ~/.pob/app.log, next to what the app and the core log there
-# themselves — see macos/start.sh.
+# themselves — see macos/launch.sh.
 APP_LOG="$HOME/.pob/app.log"
 mkdir -p "$HOME/.pob"
 cd "$ROOT_DIR"

@@ -12,7 +12,7 @@ import Cocoa
 /// so an ungranted Pob looks like a working Pob that does nothing, and the only
 /// place a person can be told is here.
 ///
-/// macOS grants both per app identity, and Pob has two of those: `./start.sh`
+/// macOS grants both per app identity, and Pob has two of those: `./launch.sh`
 /// runs the binary as a child of a terminal, so its events are attributed to
 /// the terminal app and borrow whatever that app was granted, while Pob.app
 /// carries its own identity. A dev run usually passes this check without anyone

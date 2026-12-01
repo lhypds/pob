@@ -63,13 +63,13 @@ Run from source (on Windows)
 git clone <repo> ; cd pob
 powershell -ExecutionPolicy Bypass -File win\setup.ps1   # check deps, build core + shell
 notepad settings.json                                    # Pob's options; the key is psl's
-powershell -ExecutionPolicy Bypass -File win\start.ps1   # build and run in the foreground
+powershell -ExecutionPolicy Bypass -File win\launch.ps1  # build, pick the instance(s), run
 powershell -ExecutionPolicy Bypass -File win\restart.ps1 # rebuild and (re)start in the background
 powershell -ExecutionPolicy Bypass -File win\stop.ps1    # stop the app and the core process
 powershell -ExecutionPolicy Bypass -File win\build.ps1   # release build (dist\Pob + zip)
 ```
 
-(The root `setup.sh` / `start.sh` dispatchers are bash scripts for
+(The root `setup.sh` / `launch.sh` dispatchers are bash scripts for
 macOS/Linux; on Windows use the `win\*.ps1` scripts directly.)
 
 

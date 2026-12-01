@@ -114,7 +114,7 @@ func findApp() (string, error) {
 			return candidate, nil
 		}
 	}
-	return "", fmt.Errorf("no Pob app found near %s — build it first (./start.sh) or use the packaged app's CLI", dir)
+	return "", fmt.Errorf("no Pob app found near %s — build it first (./launch.sh) or use the packaged app's CLI", dir)
 }
 
 func exists(path string) bool {

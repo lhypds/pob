@@ -115,7 +115,7 @@ git clone <repo> && cd pob
 ./setup.sh              # select 2) Linux / X11 — records the choice in SYSTEM,
                         # checks deps and builds core + shell
 vim settings.json       # Pob's own options; the API key is psl's
-./start.sh              # build and run in the foreground
+./launch.sh             # build, pick the instance(s), run
 ./restart.sh            # rebuild and (re)start in the background (logs to app.log)
 ./stop.sh
 ```
@@ -126,7 +126,7 @@ directly:
 
 ```
 ./linux-x11/setup.sh         # check deps, build core + shell
-./linux-x11/start.sh         # build and run in the foreground
+./linux-x11/launch.sh        # build, pick the instance(s), run
 ./linux-x11/restart.sh       # rebuild and (re)start in the background
 ./linux-x11/stop.sh
 ./linux-x11/build.sh         # release build — native on Linux; on macOS

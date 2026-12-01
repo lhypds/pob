@@ -10,7 +10,7 @@ Tools (Swift) on macOS, GTK 3 development libraries on Linux (see
 ```
 ./setup.sh      # select your OS (recorded in the SYSTEM file), then
                 # check toolchains and build core + that OS shell
-./start.sh      # build and run in the foreground
+./launch.sh     # build, pick the instance(s), run
 ./restart.sh    # rebuild and relaunch in the background (logs to ~/.pob/app.log)
 ./stop.sh       # stop the app and the core process
 ./build.sh      # release build (the dist/Pob folder a release zip is made of)
@@ -34,9 +34,9 @@ matching folder's script (`macos/*.sh` or `linux-x11/*.sh`), which can also
 be run directly.
 
 Windows has no bash to dispatch from, so it runs its own scripts directly —
-`win\setup.ps1`, `win\start.ps1`, `win\restart.ps1`, `win\stop.ps1`,
+`win\setup.ps1`, `win\launch.ps1`, `win\restart.ps1`, `win\stop.ps1`,
 `win\build.ps1` — one per root script, doing the same job. The root
-`setup.bat`, `start.bat`, `stop.bat` and `restart.bat` are thin wrappers that
+`setup.bat`, `launch.bat`, `stop.bat` and `restart.bat` are thin wrappers that
 run the matching `win\*.ps1` with `-ExecutionPolicy Bypass` and pass their
 arguments through. `install.bat` and `uninstall.bat` wrap
 `win\install.ps1` the same way — the second adds `-Uninstall` — so
@@ -44,7 +44,7 @@ arguments through. `install.bat` and `uninstall.bat` wrap
 
 On macOS a dev run and a built bundle are two different things to the
 permission system. Posting mouse and keyboard events needs Accessibility, which
-macOS grants per app identity: `./start.sh` runs `macos/.build/*/Pob` as a child
+macOS grants per app identity: `./launch.sh` runs `macos/.build/*/Pob` as a child
 of your terminal, so the events are attributed to the terminal app and borrow
 its grant, while `Pob.app` is its own identity and needs its own — added by
 hand, since nothing prompts for Accessibility. `macos/build.sh` ad-hoc signs

@@ -60,4 +60,4 @@ echo "🔨 Building Linux shell (C/GTK)..."
 echo "✅ Linux shell build successful"
 
 echo ""
-echo "Done. Start the app with ./linux-x11/start.sh (foreground) or ./linux-x11/restart.sh (background)."
+echo "Done. Start the app with ./linux-x11/launch.sh (asks which instance) or ./linux-x11/restart.sh (background)."

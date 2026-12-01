@@ -14,9 +14,9 @@ fi
 
 SYSTEM="$(tr -d '[:space:]' < "$SYSTEM_FILE")"
 
-if [ ! -f "$SCRIPT_DIR/$SYSTEM/start.sh" ]; then
+if [ ! -f "$SCRIPT_DIR/$SYSTEM/launch.sh" ]; then
     echo "❌ Unknown SYSTEM '$SYSTEM' — run ./setup.sh again."
     exit 1
 fi
 
-exec "$SCRIPT_DIR/$SYSTEM/start.sh" "$@"
+exec "$SCRIPT_DIR/$SYSTEM/launch.sh" "$@"

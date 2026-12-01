@@ -57,10 +57,10 @@ Clone it and `cd` into the repo.
 
 ```
 ./setup.sh      # select your OS, check toolchains, build core + shell
-./start.sh      # run it
+./launch.sh     # pick the instance(s) and run them
 ```
 
-On Windows use the `.bat` files instead — `setup.bat`, `start.bat`,
+On Windows use the `.bat` files instead — `setup.bat`, `launch.bat`,
 `stop.bat`, `restart.bat` — which run the matching `win\*.ps1` script.
 
 To install what you just built — the app somewhere permanent and the `pob`

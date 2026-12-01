@@ -57,4 +57,4 @@ echo "🔨 Building macOS shell (Swift)..."
 echo "✅ macOS shell build successful"
 
 echo ""
-echo "Done. Start the app with ./start.sh (foreground) or ./restart.sh (background)."
+echo "Done. Start the app with ./launch.sh (asks which instance) or ./restart.sh (background)."

@@ -49,4 +49,4 @@ if ($LASTEXITCODE -ne 0) { exit 1 }
 Write-Host "✅ Windows shell build successful"
 
 Write-Host ""
-Write-Host "Done. Start the app with win\start.ps1 (foreground) or win\restart.ps1 (background)."
+Write-Host "Done. Start the app with win\launch.ps1 (asks which instance) or win\restart.ps1 (background)."
