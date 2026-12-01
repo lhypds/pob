@@ -56,6 +56,10 @@ var defaults = map[string]any{
 	"server":              true,
 	"server_port":         server.DefaultPort,
 	"webui_view_fps":      server.DefaultViewFPS,
+	"stream_fps":          server.DefaultStreamFPS,
+	"stream_width":        server.DefaultStreamWidth,
+	"stream_crf":          server.DefaultStreamCRF,
+	"stream_bitrate":      server.DefaultStreamBitrate,
 	"mcp":                 true,
 	"mcp_port":            mcpserver.DefaultPort,
 	"mcp_host":            mcpserver.DefaultHost,
@@ -478,6 +482,20 @@ func (c *Config) BaseServerPort() int {
 // wants it decided by whoever last opened the page on a phone.
 func (c *Config) ViewFPS() float64 {
 	return c.floatVal("webui_view_fps", server.DefaultViewFPS, server.MinViewFPS, server.MaxViewFPS)
+}
+
+// StreamConfig is how the toolbar's Stream button makes its video: the frame
+// rate, the widest the picture is sent, x264's quality and the bitrate ceiling.
+// stream_ffmpeg names the ffmpeg to run, for one not on the PATH or in the
+// places a package manager puts it.
+func (c *Config) StreamConfig() server.StreamConfig {
+	return server.StreamConfig{
+		FPS:     int(c.floatVal("stream_fps", server.DefaultStreamFPS, server.MinStreamFPS, server.MaxStreamFPS)),
+		Width:   c.intVal("stream_width", server.DefaultStreamWidth, 16),
+		CRF:     c.intVal("stream_crf", server.DefaultStreamCRF, 1),
+		Bitrate: c.str("stream_bitrate", server.DefaultStreamBitrate),
+		FFmpeg:  c.str("stream_ffmpeg", ""),
+	}
 }
 
 // MCPEnabled reports whether the MCP server should run. Like the Pob server it

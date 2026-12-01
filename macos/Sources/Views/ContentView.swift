@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// Root view of the window. Owns the PobInstance for the window's lifetime
@@ -60,6 +61,10 @@ struct InstanceContentView: View {
     @State private var isFullscreen = AppOptions.fullscreen
     @State private var isRecording = false
     @State private var showRecordWarning = false
+    /// Whether src/main.macro.psl has anything in it — the dot on the Record
+    /// button. Polled, since the file is edited outside Pob as often as in it.
+    @State private var hasMacro = false
+    private let macroPoll = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     @State private var mousePosition: CGPoint? = nil
     @State private var animatedCursorPos: CGPoint = .init(x: 20, y: 20)
     @State private var screenshotFlashOpacity: Double = 0
@@ -186,6 +191,16 @@ struct InstanceContentView: View {
             updateWindowLock()
             updateClickThrough()
         }
+        .onChange(of: bridge.streamURL) { url in
+            // The address is the point of starting a stream — it is what gets
+            // pasted into VLC — so it goes on the clipboard the moment there is one.
+            guard let url else { return }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(url, forType: .string)
+            showToast("Streaming — copied \(url)")
+        }
+        .onAppear { refreshHasMacro() }
+        .onReceive(macroPoll) { _ in refreshHasMacro() }
         .onChange(of: bridge.flashTick) { _ in
             flashScreenshot()
         }
@@ -443,6 +458,16 @@ struct InstanceContentView: View {
             }) {
                 Image(systemName: isRecording ? "record.circle.fill" : "record.circle")
                     .foregroundStyle(isRecording ? Color.red : (controlActiveState == .inactive ? Color.secondary : Color.primary))
+                    // A dot at the top right: there is already a macro, so
+                    // recording asks whether to clear it or keep it.
+                    .overlay(alignment: .topTrailing) {
+                        if hasMacro {
+                            Circle()
+                                .fill(controlActiveState == .inactive ? Color.secondary : Color.primary)
+                                .frame(width: 4, height: 4)
+                                .offset(x: 2, y: -2)
+                        }
+                    }
             }
             .help(isRecording ? "Recording (click to stop)" : "Record Macro")
         }
@@ -500,6 +525,14 @@ struct InstanceContentView: View {
             .help("Screenshot")
         }
         ToolbarItem(placement: .automatic) {
+            Button(action: { bridge.toggleStream() }) {
+                Image(systemName: "dot.radiowaves.left.and.right")
+                    .foregroundStyle(bridge.streamURL != nil ? Color.red : (controlActiveState == .inactive ? Color.secondary : Color.primary))
+            }
+            .help(bridge.streamURL.map { "Streaming to \($0) — open it in VLC (click to stop)" }
+                ?? "Stream — live video of the frame, for VLC")
+        }
+        ToolbarItem(placement: .automatic) {
             Button(action: { isClickThrough.toggle() }) {
                 Image(systemName: isClickThrough ? "hand.raised" : "hand.raised.slash")
                     .foregroundStyle(controlActiveState == .inactive ? Color.secondary : Color.primary)
@@ -510,6 +543,9 @@ struct InstanceContentView: View {
             Button(action: { isLocked.toggle() }) {
                 Image(systemName: isLocked ? "lock.fill" : "lock.open")
                     .foregroundStyle(controlActiveState == .inactive ? Color.secondary : Color.primary)
+                    // lock.open is wider than lock.fill; one width for both, so
+                    // the toolbar doesn't shift when the lock is toggled.
+                    .frame(width: 16)
             }
             .help(isLocked
                 ? "Window Locked — fixed size, and dragging carries the windows below (click to unlock)"
@@ -563,6 +599,11 @@ struct InstanceContentView: View {
                 stopRecording()
             }
         }
+    }
+
+    private func refreshHasMacro() {
+        let has = !instance.settings.getMacro().trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if has != hasMacro { hasMacro = has }
     }
 
     /// Starts macro recording, either over an emptied main.macro.psl or appending to

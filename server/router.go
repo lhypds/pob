@@ -26,7 +26,7 @@ import (
 // known are the paths under the instance root, and also the only leading path
 // elements that are not an instance id — which is what lets /control be read
 // as this machine's control page rather than as a machine that isn't here.
-var known = map[string]bool{"control": true, "view": true, "status": true, "pob.js": true}
+var known = map[string]bool{"control": true, "view": true, "status": true, "pob.js": true, streamPath: true}
 
 func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 	head, rest := splitHead(r.URL.Path)
@@ -53,6 +53,9 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		serveAsset(w, r, "text/javascript; charset=utf-8", script)
 	case head == "status":
 		s.serveStatus(w, r)
+	case head == streamPath:
+		// The live video, for VLC and the like — see stream.go.
+		s.serveStream(w, r)
 	case r.Method == http.MethodPost:
 		s.serveCommand(w, r)
 	case named:

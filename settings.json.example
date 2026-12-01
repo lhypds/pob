@@ -14,5 +14,9 @@
   "mcp_host": "0.0.0.0",
   "server": true,
   "server_port": 8033,
-  "webui_view_fps": 5
+  "webui_view_fps": 5,
+  "stream_fps": 30,
+  "stream_width": 1920,
+  "stream_crf": 18,
+  "stream_bitrate": "20M"
 }

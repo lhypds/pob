@@ -93,6 +93,10 @@ type Server struct {
 	active  bool
 	idle    *time.Timer
 	status  func() Status
+
+	// The live video stream, nil while it is off — see stream.go.
+	stream   *stream
+	onStream func(streaming bool, url string, err error)
 }
 
 // New prepares the server. instance is the instance id, which is also a path
@@ -150,8 +154,10 @@ func (s *Server) Start(port int) error {
 	return nil
 }
 
-// Stop closes the listener and frees the port.
+// Stop closes the listener and frees the port, and takes the stream down with
+// it, since that is where its players were reaching it.
 func (s *Server) Stop() {
+	s.StopStream()
 	s.mu.Lock()
 	if !s.running {
 		s.mu.Unlock()

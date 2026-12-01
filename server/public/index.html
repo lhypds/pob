@@ -212,6 +212,8 @@
           <dd id="mcp">…</dd>
           <dt>Server</dt>
           <dd id="port">…</dd>
+          <dt>Stream</dt>
+          <dd id="stream">…</dd>
         </dl>
       </section>
 
@@ -283,6 +285,12 @@
           ? dot(true) + "running — " + mcp.map(escapeText).join(", ")
           : dot(false) + "stopped";
         $("port").innerHTML = dot(true) + "running on port " + escapeText(String(status.port || ""));
+        // The live video, for VLC: "Open Network Stream" and paste one of
+        // these. Off until Stream is pressed in the toolbar.
+        const stream = status.stream || [];
+        $("stream").innerHTML = stream.length
+          ? dot(true) + "live — " + stream.map(escapeText).join(", ")
+          : dot(false) + "off";
 
         // Only rebuild the lists when they have actually changed: one of them
         // is links, and relaying them under a hovering finger every few

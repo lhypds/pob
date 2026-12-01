@@ -263,6 +263,26 @@ public static class AppState
         Toolbar?.SyncInstanceBadge();
     }
 
+    // ── stream ──────────────────────────────────────────────────────────────
+
+    // Where the live video stream answers (…/live.ts, for VLC), or null while
+    // it is off. Set from the core's stream.state, whoever started the stream.
+    public static string? StreamUrl { get; private set; }
+
+    public static void SetStreamUrl(string? url)
+    {
+        bool started = url != null && StreamUrl == null;
+        StreamUrl = url;
+        Toolbar?.SetStreamVisual(url);
+        // The address is the point of starting a stream — it is what gets
+        // pasted into VLC — so it goes on the clipboard the moment there is one.
+        if (started && url != null)
+        {
+            ContentView.CopyToClipboard(url);
+            Overlay?.ContentView.ShowMessage($"Streaming — copied {url}");
+        }
+    }
+
     // ── dialogs ─────────────────────────────────────────────────────────────
 
     // Whatever the core has to say for itself, with an OK — the settings a

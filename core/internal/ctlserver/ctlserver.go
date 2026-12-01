@@ -91,6 +91,7 @@ func (s *Server) Start() error {
 	mux.HandleFunc("/window/lock", s.handleWindowLock)
 	mux.HandleFunc("/window/clickthrough", s.handleClickThrough)
 	mux.HandleFunc("/record", s.handleRecord)
+	mux.HandleFunc("/stream", s.handleStream)
 	mux.HandleFunc("/tool", s.handleTool)
 
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -219,7 +220,48 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"psl":       s.psl.Describe(),
 		"mcp":       s.mcpInfo(),
 		"server":    s.pobServerInfo(),
+		"stream":    s.streamInfo(),
 	})
+}
+
+// streamInfo is the live video stream: whether it is up, and the addresses a
+// player opens while it is.
+func (s *Server) streamInfo() map[string]any {
+	return map[string]any{
+		"streaming": s.pob.Streaming(),
+		"url":       s.pob.StreamURL(),
+		"urls":      s.pob.StreamURLs(),
+	}
+}
+
+// handleStream is the toolbar's Stream button for the CLI: GET says how the
+// stream stands, POST {"streaming": true|false} starts or stops it. Unlike the
+// button, a stream that cannot start is answered here, with why, rather than
+// put up on the screen as an alert for nobody.
+func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet {
+		writeJSON(w, http.StatusOK, s.streamInfo())
+		return
+	}
+	if !requirePost(w, r) {
+		return
+	}
+	streaming, ok := requireBool(w, r, "streaming")
+	if !ok {
+		return
+	}
+	if !streaming {
+		s.pob.StopStream()
+		applog.Logf("CtlServer: stream stopped")
+		writeJSON(w, http.StatusOK, s.streamInfo())
+		return
+	}
+	if _, err := s.pob.StartStream(s.cfg.StreamConfig()); err != nil {
+		writeError(w, http.StatusInternalServerError, "stream could not start: "+err.Error())
+		return
+	}
+	applog.Logf("CtlServer: stream started")
+	writeJSON(w, http.StatusOK, s.streamInfo())
 }
 
 func (s *Server) handleServerInfo(w http.ResponseWriter, r *http.Request) {

@@ -14,8 +14,8 @@ import (
 // machine, but that is a reason to keep the list to what is useful, not a
 // reason to stop caring.
 type Status struct {
-	Instance  string `json:"instance"`
-	Root      string `json:"root"`
+	Instance string `json:"instance"`
+	Root     string `json:"root"`
 	// PSL is where the psl compiler was found, or that it was not. It is the
 	// one thing an instance needs set up that nothing else on this page would
 	// show, and a macro with an AI slot in it will not run without it.
@@ -35,6 +35,9 @@ type Status struct {
 	// Filled in by the server itself, whatever the instance reports.
 	Port int      `json:"port"`
 	URLs []string `json:"urls"`
+	// Stream is every address the live video answers on while it runs,
+	// empty while it is off.
+	Stream []string `json:"stream"`
 }
 
 // SetStatus hands the server a way to ask what the instance is doing. Until it
@@ -66,6 +69,7 @@ func (s *Server) serveStatus(w http.ResponseWriter, r *http.Request) {
 	status.Instance = s.instance
 	status.Port = s.Port()
 	status.URLs = s.URLs()
+	status.Stream = s.StreamURLs()
 	// An instance that reports no rate — a test, or an older shell — still has
 	// to leave the page with a number it can run at.
 	if status.ViewFPS <= 0 {

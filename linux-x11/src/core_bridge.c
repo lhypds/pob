@@ -198,6 +198,12 @@ void core_bridge_take_screenshot(void) {
     notify("screenshot.take", add_nothing, NULL);
 }
 
+// Toolbar Stream button: the Go core starts or stops the live video stream
+// and answers with stream.state either way.
+void core_bridge_toggle_stream(void) {
+    notify("stream.toggle", add_nothing, NULL);
+}
+
 // ── dispatch (main thread) ──────────────────────────────────────────────────
 
 static double member_double(JsonObject *obj, const char *name, double fallback) {
@@ -245,6 +251,14 @@ static void dispatch(JsonObject *msg) {
             ? json_object_get_string_member_with_default(params, "url", NULL)
             : NULL;
         app_set_server_url(running ? url : NULL);
+
+    } else if (g_str_equal(method, "stream.state")) {
+        gboolean streaming = params &&
+            json_object_get_boolean_member_with_default(params, "streaming", FALSE);
+        const gchar *url = params
+            ? json_object_get_string_member_with_default(params, "url", NULL)
+            : NULL;
+        app_set_stream_url(streaming ? url : NULL);
 
     } else if (g_str_equal(method, "screenshot.capture")) {
         if (!id) return;

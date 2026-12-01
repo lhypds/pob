@@ -26,6 +26,10 @@ final class CoreBridge: ObservableObject {
     /// ("server": false in settings.json). Pushed by the Go core once at
     /// startup; the instance badge copies it.
     @Published var serverURL: String?
+    /// The address the live video stream answers on — .../live.ts, for VLC —
+    /// or nil while it is off. Pushed by the Go core whenever the stream starts
+    /// or stops, whoever started it; the Stream button follows it.
+    @Published var streamURL: String?
     /// Incremented whenever the Go core requests the screenshot flash effect.
     @Published var flashTick = 0
     /// The last toolbar state the Go core asked for — `pob lock`, `pob
@@ -163,6 +167,12 @@ final class CoreBridge: ObservableObject {
         notify(method: "screenshot.take", params: [:])
     }
 
+    /// Toolbar Stream button: the Go core starts or stops the live video
+    /// stream and answers with stream.state either way.
+    func toggleStream() {
+        notify(method: "stream.toggle", params: [:])
+    }
+
     // MARK: - Message plumbing
 
     private func notify(method: String, params: [String: Any]) {
@@ -222,6 +232,13 @@ final class CoreBridge: ObservableObject {
             let url = params["url"] as? String ?? ""
             DispatchQueue.main.async {
                 self.serverURL = running && !url.isEmpty ? url : nil
+            }
+
+        case "stream.state":
+            let streaming = params["streaming"] as? Bool ?? false
+            let url = params["url"] as? String ?? ""
+            DispatchQueue.main.async {
+                self.streamURL = streaming && !url.isEmpty ? url : nil
             }
 
         case "frames.channel":

@@ -84,6 +84,9 @@ void app_set_executing(gboolean executing);  // called from core_bridge (main th
 // Where this instance answers on the network, or NULL/"" while the server is
 // off — what the instance badge hands out. Also from core_bridge.
 void app_set_server_url(const char *url);
+// Where the live video stream answers (…/live.ts, for VLC), or NULL while it is
+// off — what the Stream button lights up for and copies. Also from core_bridge.
+void app_set_stream_url(const char *url);
 void app_set_targeting(gboolean targeting);  // also syncs toolbar + click-through
 void app_set_cropping(gboolean cropping);
 // Takes the headerbar off the window and puts it back — the "Hide Menu" button

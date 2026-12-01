@@ -79,6 +79,10 @@ Three pages sit around it, all part of the [Web UI](12_Web%20UI.md):
 - **`/pb-a703/view`** — the frame above, refetched at a rate you can set, with
   a text field under it. Clicking on the picture clicks on the machine.
 
+`/pb-a703/live.ts` is the live video stream — MPEG-TS for VLC and other
+players — while the toolbar's [Stream](17_Stream.md) button has it on, and a
+503 while it is off.
+
 `/status` answers with the index page's own facts as JSON, for anything that
 would rather read them than look at them.
 

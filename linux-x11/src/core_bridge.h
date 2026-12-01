@@ -16,6 +16,7 @@ void core_bridge_run_macro(void);
 void core_bridge_stop_execution(void);
 void core_bridge_recording_changed(gboolean recording);
 void core_bridge_take_screenshot(void);
+void core_bridge_toggle_stream(void);
 
 
 // Thread-safe JSON-RPC responders, usable from the mouse worker thread.

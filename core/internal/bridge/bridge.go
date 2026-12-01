@@ -345,6 +345,13 @@ func (b *Bridge) NotifyServerState(running bool, url string) {
 	b.ipc.Notify("server.state", map[string]any{"running": running, "url": url})
 }
 
+// NotifyStreamState tells the UI whether the live video stream is up, and the
+// address a player such as VLC opens while it is — what the toolbar's Stream
+// button lights up for and copies.
+func (b *Bridge) NotifyStreamState(streaming bool, url string) {
+	b.ipc.Notify("stream.state", map[string]any{"streaming": streaming, "url": url})
+}
+
 // NotifyRemoteControl tells the UI that something outside the agent loop — an
 // MCP client, a browser on the Pob server — is driving this instance, so the
 // virtual cursor stays visible while it does. Kept separate from

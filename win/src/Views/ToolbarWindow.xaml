@@ -89,7 +89,14 @@
                     <TextBlock Style="{StaticResource ToolIcon}" Text="&#xE945;"/>
                 </Button>
                 <Button x:Name="RecordBtn" Style="{StaticResource ToolButton}" ToolTip="Record Macro" Click="OnRecordClicked">
-                    <TextBlock x:Name="RecordIcon" Style="{StaticResource ToolIcon}" Text="&#xE7C8;"/>
+                    <!-- The dot at the top right: src/main.macro.psl already has
+                         something in it (MacroDot, polled in code-behind). -->
+                    <Grid>
+                        <TextBlock x:Name="RecordIcon" Style="{StaticResource ToolIcon}" Text="&#xE7C8;"/>
+                        <Ellipse x:Name="MacroDot" Width="4" Height="4" Visibility="Collapsed"
+                                 Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                 HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-2,-3,0"/>
+                    </Grid>
                 </Button>
                 <Button x:Name="PlayBtn" Style="{StaticResource ToolButton}" ToolTip="Execute" Click="OnPlayClicked">
                     <TextBlock x:Name="PlayIcon" Style="{StaticResource ToolIcon}" Text="&#xE768;"/>
@@ -102,6 +109,12 @@
                 </Button>
                 <Button x:Name="ScreenshotBtn" Style="{StaticResource ToolButton}" ToolTip="Screenshot" Click="OnScreenshotClicked">
                     <TextBlock Style="{StaticResource ToolIcon}" Text="&#xE722;"/>
+                </Button>
+                <!-- Stream: live video of the frame, for VLC. Streaming, the
+                     MDL2 match to the macOS dot.radiowaves symbol; red while on. -->
+                <Button x:Name="StreamBtn" Style="{StaticResource ToolButton}"
+                        ToolTip="Stream — live video of the frame, for VLC" Click="OnStreamClicked">
+                    <TextBlock Style="{StaticResource ToolIcon}" Text="&#xE93E;"/>
                 </Button>
                 <Button x:Name="ClickThroughBtn" Style="{StaticResource ToolButton}"
                         ToolTip="Click-Through Off (click to enable)" Click="OnClickThroughClicked">
@@ -118,7 +131,8 @@
                 </Button>
                 <Button x:Name="LockBtn" Style="{StaticResource ToolButton}"
                         ToolTip="Window Unlocked (click to lock)" Click="OnLockClicked">
-                    <TextBlock x:Name="LockIcon" Style="{StaticResource ToolIcon}" Text="&#xE785;"/>
+                    <TextBlock x:Name="LockIcon" Style="{StaticResource ToolIcon}" Text="&#xE785;"
+                               Width="14" TextAlignment="Center"/>
                 </Button>
                 <Button x:Name="ResetBtn" Style="{StaticResource ToolButton}" ToolTip="Reset Mouse Position" Click="OnResetClicked">
                     <TextBlock Style="{StaticResource ToolIcon}" Text="&#xE72C;"/>

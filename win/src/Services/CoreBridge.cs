@@ -137,6 +137,13 @@ public static class CoreBridge
         Notify("screenshot.take", new Dictionary<string, object?>());
     }
 
+    // Toolbar Stream button: the Go core starts or stops the live video stream
+    // and answers with stream.state either way.
+    public static void ToggleStream()
+    {
+        Notify("stream.toggle", new Dictionary<string, object?>());
+    }
+
     // ── dispatch (UI thread) ────────────────────────────────────────────────
 
     private static double MemberDouble(JsonElement? obj, string name, double fallback)
@@ -195,6 +202,14 @@ public static class CoreBridge
                 bool running = MemberBool(parameters, "running", false);
                 string url = MemberString(parameters, "url", "");
                 AppState.SetServerUrl(running && url.Length > 0 ? url : null);
+                break;
+            }
+
+            case "stream.state":
+            {
+                bool streaming = MemberBool(parameters, "streaming", false);
+                string url = MemberString(parameters, "url", "");
+                AppState.SetStreamUrl(streaming && url.Length > 0 ? url : null);
                 break;
             }
 

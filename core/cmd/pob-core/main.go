@@ -157,6 +157,35 @@ func main() {
 	// long as it does, so this address is the address until the app is quit.
 	br.NotifyServerState(srv.Running(), srv.URL())
 
+	// The live video stream (server/stream.go): off until the toolbar's Stream
+	// button — or `pob stream start` — turns it on. The shell's button follows
+	// what it is told here rather than what it last asked for, so a stream
+	// started from the terminal, or one whose encoder died, shows as it is.
+	srv.SetStreamListener(func(streaming bool, url string, err error) {
+		br.NotifyStreamState(streaming, url)
+		if err != nil {
+			applog.Errorf("Stream: %v", err)
+			br.ShowAlert("Stream stopped", err.Error())
+		}
+	})
+	toggleStream := func(on bool) {
+		if !on {
+			srv.StopStream()
+			return
+		}
+		url, err := srv.StartStream(cfg.StreamConfig())
+		if err != nil {
+			applog.Errorf("Stream: not started: %v", err)
+			br.NotifyStreamState(false, "")
+			br.ShowAlert("Cannot stream", err.Error())
+			return
+		}
+		applog.Logf("Stream: open %s in VLC (Media ▸ Open Network Stream)", url)
+	}
+	client.Handle("stream.toggle", func(params map[string]any) {
+		toggleStream(!srv.Streaming())
+	})
+
 	// The control server lets the `pob` CLI drive this instance; it always
 	// runs, on an ephemeral port advertised in <instance>/instance.json.
 	ctl := ctlserver.New(cfg, store, runner, mcp, srv, br, compiler)

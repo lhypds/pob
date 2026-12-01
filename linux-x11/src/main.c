@@ -160,6 +160,7 @@ static const char *const ICONS_STOP[] = {"media-playback-stop-symbolic", NULL};
 static const char *const ICONS_TARGET[] = {"find-location-symbolic", "edit-find-symbolic", NULL};
 static const char *const ICONS_CROP[] = {"image-crop-symbolic", "edit-select-all-symbolic", NULL};
 static const char *const ICONS_SCREENSHOT[] = {"camera-photo-symbolic", "camera-web-symbolic", NULL};
+static const char *const ICONS_STREAM[] = {"network-wireless-symbolic", "media-playlist-repeat-symbolic", "video-display-symbolic", NULL};
 // Plain hand only — never a mouse/touchpad stand-in; themes shipping neither
 // name get the drawn silhouette below instead.
 static const char *const ICONS_HAND[] = {"hand-open-symbolic", "touch-symbolic", NULL};
@@ -717,6 +718,41 @@ void app_set_executing(gboolean executing) {
 }
 
 // Syncs the record button's look and tooltip with g_state.is_recording.
+// Whether src/main.macro.psl has anything in it — drawn as a small dot at the
+// top right of the Record button. Polled, since the file is edited outside Pob
+// as often as in it.
+static gboolean has_macro;
+
+static gboolean draw_macro_dot(GtkWidget *w, cairo_t *cr, gpointer d) {
+    (void)d;
+    if (!has_macro) return FALSE;
+    GtkAllocation a;
+    gtk_widget_get_allocation(w, &a);
+    GdkRGBA fg;
+    gtk_style_context_get_color(gtk_widget_get_style_context(w),
+                                gtk_widget_get_state_flags(w), &fg);
+    // Just off the icon's top-right corner, which sits centered in the button.
+    double cx = a.width / 2.0 + POB_ICON_SIZE / 2.0 + 1;
+    double cy = a.height / 2.0 - POB_ICON_SIZE / 2.0 - 1;
+    gdk_cairo_set_source_rgba(cr, &fg);
+    cairo_arc(cr, cx, cy, 2, 0, 2 * G_PI);
+    cairo_fill(cr);
+    return FALSE;
+}
+
+static gboolean poll_has_macro(gpointer d) {
+    (void)d;
+    gchar *macro = settings_get_macro();
+    g_strstrip(macro);
+    gboolean has = *macro != '\0';
+    g_free(macro);
+    if (has != has_macro) {
+        has_macro = has;
+        if (g_state.record_btn) gtk_widget_queue_draw(g_state.record_btn);
+    }
+    return G_SOURCE_CONTINUE;
+}
+
 static void sync_record_button(void) {
     set_active_class(g_state.record_btn, "pob-recording", g_state.is_recording);
     gtk_widget_set_tooltip_text(g_state.record_btn,
@@ -936,6 +972,42 @@ static void on_screenshot_clicked(GtkButton *b, gpointer d) {
     core_bridge_take_screenshot();
 }
 
+// The Stream button. It only asks: the core answers with stream.state, which
+// is what lights the button (app_set_stream_url) — so a stream started from the
+// terminal, or one whose encoder died, shows as it actually is.
+static GtkWidget *stream_btn;
+static gchar *stream_url;
+
+static void on_stream_clicked(GtkButton *b, gpointer d) {
+    (void)b; (void)d;
+    core_bridge_toggle_stream();
+}
+
+void app_set_stream_url(const char *url) {
+    gboolean was = stream_url != NULL;
+    g_free(stream_url);
+    stream_url = (url && *url) ? g_strdup(url) : NULL;
+    if (!stream_btn) return;
+    set_active_class(stream_btn, "pob-recording", stream_url != NULL);
+    if (stream_url) {
+        gchar *tip = g_strdup_printf("Streaming to %s — open it in VLC (click to stop)", stream_url);
+        gtk_widget_set_tooltip_text(stream_btn, tip);
+        g_free(tip);
+    } else {
+        gtk_widget_set_tooltip_text(stream_btn, "Stream — live video of the frame, for VLC");
+    }
+    // The address is the point of starting a stream — it is what gets pasted
+    // into VLC — so it goes on the clipboard the moment there is one.
+    if (stream_url && !was) {
+        GtkClipboard *cb = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
+        gtk_clipboard_set_text(cb, stream_url, -1);
+        gtk_clipboard_store(cb);
+        gchar *msg = g_strdup_printf("Streaming — copied %s", stream_url);
+        content_view_show_message(msg);
+        g_free(msg);
+    }
+}
+
 static void on_clickthrough_realize(GtkWidget *w, gpointer d) {
     (void)w; (void)d;
     set_clickthrough_icon();
@@ -1151,6 +1223,7 @@ static void build_headerbar(void) {
     g_state.target_btn = icon_button(ICONS_TARGET, "Target");
     g_state.crop_btn = icon_button(ICONS_CROP, "Crop");
     GtkWidget *screenshot_btn = icon_button(ICONS_SCREENSHOT, "Screenshot");
+    stream_btn = icon_button(ICONS_STREAM, "Stream — live video of the frame, for VLC");
     g_state.clickthrough_btn = icon_button(ICONS_HAND,
                                            g_state.is_click_through
                                                ? "Click-Through On (click to disable)"
@@ -1174,10 +1247,14 @@ static void build_headerbar(void) {
     g_signal_connect(inslog_btn, "clicked", G_CALLBACK(on_inslog_clicked), NULL);
     g_signal_connect(macro_btn, "clicked", G_CALLBACK(on_macro_clicked), NULL);
     g_signal_connect(g_state.record_btn, "clicked", G_CALLBACK(on_record_clicked), NULL);
+    g_signal_connect_after(g_state.record_btn, "draw", G_CALLBACK(draw_macro_dot), NULL);
+    poll_has_macro(NULL);
+    g_timeout_add_seconds(1, poll_has_macro, NULL);
     g_signal_connect(g_state.play_btn, "clicked", G_CALLBACK(on_play_clicked), NULL);
     g_signal_connect(g_state.target_btn, "clicked", G_CALLBACK(on_target_clicked), NULL);
     g_signal_connect(g_state.crop_btn, "clicked", G_CALLBACK(on_crop_clicked), NULL);
     g_signal_connect(screenshot_btn, "clicked", G_CALLBACK(on_screenshot_clicked), NULL);
+    g_signal_connect(stream_btn, "clicked", G_CALLBACK(on_stream_clicked), NULL);
     g_signal_connect(g_state.clickthrough_btn, "clicked", G_CALLBACK(on_clickthrough_clicked), NULL);
     g_signal_connect(g_state.lock_btn, "clicked", G_CALLBACK(on_lock_clicked), NULL);
     g_signal_connect(reset_btn, "clicked", G_CALLBACK(on_reset_clicked), NULL);
@@ -1207,6 +1284,7 @@ static void build_headerbar(void) {
     gtk_header_bar_pack_end(GTK_HEADER_BAR(hb), reset_btn);
     gtk_header_bar_pack_end(GTK_HEADER_BAR(hb), g_state.lock_btn);
     gtk_header_bar_pack_end(GTK_HEADER_BAR(hb), g_state.clickthrough_btn);
+    gtk_header_bar_pack_end(GTK_HEADER_BAR(hb), stream_btn);
     gtk_header_bar_pack_end(GTK_HEADER_BAR(hb), screenshot_btn);
     gtk_header_bar_pack_end(GTK_HEADER_BAR(hb), g_state.crop_btn);
     gtk_header_bar_pack_end(GTK_HEADER_BAR(hb), g_state.target_btn);

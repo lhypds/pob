@@ -143,6 +143,10 @@ Commands:
   lock off           Let the window be resized again
   clickthrough on    Pass clicks on the overlay down to the window underneath
   clickthrough off   Keep them; the overlay takes the clicks itself
+  stream start       Stream what Pob frames as live video — the toolbar Stream
+                     button — and print the address to open in VLC (needs ffmpeg)
+  stream stop        Stop the stream
+  stream             Say whether it is streaming, and where
   kill, shutdown     Quit the running instance: the app and its core
   kill <name>        Stop what that name is running, from the listing a bare pob
                      prints: an instance id or name, stopped wherever it is
@@ -207,6 +211,7 @@ Examples:
   pob record start             # record what you do into src/main.macro.psl
   pob lock on                  # hold the window to its size
   pob clickthrough off         # let the overlay take clicks again
+  pob stream start             # live video of the frame, for VLC
   pob relaunch                 # quit the app and start it again
   pob view                     # what is on screen? prints the picture's path
   pob click 640 400            # click that point of the picture
@@ -353,6 +358,14 @@ func main() {
 	case "record":
 		recording := onOffWord(args[1:], "record", "start", "stop")
 		cmdRecord(runningInstance(root), recording)
+
+	case "stream":
+		if len(args) < 2 || args[1] == "status" {
+			cmdStreamStatus(runningInstance(root))
+			break
+		}
+		streaming := onOffWord(args[1:], "stream", "start", "stop")
+		cmdStream(runningInstance(root), streaming)
 
 	// Not runningInstance: cmdKill decides for itself what a stopped Pob
 	// means, and an already-stopped one is an answer rather than an error.

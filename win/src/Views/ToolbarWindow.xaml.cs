@@ -48,6 +48,18 @@ public partial class ToolbarWindow : Window
         // The restored lock (App.OnStartup reads it) rather than a fixed
         // unlocked button: the state and the icon start out saying the same.
         SetLockVisual(AppState.IsLocked);
+        // The dot on the Record button follows src/main.macro.psl, which is
+        // edited outside Pob as often as in it — so it is polled.
+        RefreshMacroDot();
+        var macroPoll = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        macroPoll.Tick += (_, _) => RefreshMacroDot();
+        macroPoll.Start();
+    }
+
+    private void RefreshMacroDot()
+    {
+        bool has = !string.IsNullOrWhiteSpace(SettingsService.GetMacro());
+        MacroDot.Visibility = has ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private ContentView? Content2 => AppState.Overlay?.ContentView;
@@ -80,6 +92,14 @@ public partial class ToolbarWindow : Window
     {
         RecordBtn.Foreground = recording ? RecordBrush : DefaultIconBrush;
         RecordBtn.ToolTip = recording ? "Recording (click to stop)" : "Record Macro";
+    }
+
+    public void SetStreamVisual(string? url)
+    {
+        StreamBtn.Foreground = url != null ? RecordBrush : DefaultIconBrush;
+        StreamBtn.ToolTip = url != null
+            ? $"Streaming to {url} — open it in VLC (click to stop)"
+            : "Stream — live video of the frame, for VLC";
     }
 
     private void SetClickThroughVisual(bool on)
@@ -242,6 +262,12 @@ public partial class ToolbarWindow : Window
 
     private void OnScreenshotClicked(object sender, RoutedEventArgs e) =>
         CoreBridge.TakeScreenshot();
+
+    // Only asks: the core answers with stream.state, which is what lights the
+    // button (SetStreamVisual) — so a stream started from the terminal, or one
+    // whose encoder died, shows as it actually is.
+    private void OnStreamClicked(object sender, RoutedEventArgs e) =>
+        CoreBridge.ToggleStream();
 
     private void OnClickThroughClicked(object sender, RoutedEventArgs e) =>
         SetClickThrough(!AppState.IsClickThrough);

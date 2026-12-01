@@ -426,6 +426,49 @@ func cmdRecord(inst *Instance, recording bool) {
 	fmt.Println("Recording stopped.")
 }
 
+// cmdStream is `pob stream start|stop`: the toolbar's Stream button, pressed
+// from the terminal. Starting prints the address a player opens.
+func cmdStream(inst *Instance, streaming bool) {
+	// Starting captures a first frame and starts ffmpeg, which can take a
+	// moment on a busy machine.
+	result, err := inst.post("/stream", map[string]any{"streaming": streaming}, 30*time.Second)
+	if err != nil {
+		fail("stream failed: %v", err)
+	}
+	if !streaming {
+		fmt.Println("Stream stopped.")
+		return
+	}
+	printStream(result)
+}
+
+// cmdStreamStatus is a bare `pob stream`: whether it is streaming, and where.
+func cmdStreamStatus(inst *Instance) {
+	result, err := inst.get("/stream", 3*time.Second)
+	if err != nil {
+		fail("cannot reach instance %s: %v", inst.ID, err)
+	}
+	if on, _ := result["streaming"].(bool); !on {
+		fmt.Println("Not streaming. `pob stream start` starts it.")
+		return
+	}
+	printStream(result)
+}
+
+func printStream(result map[string]any) {
+	urls, _ := result["urls"].([]any)
+	if len(urls) == 0 {
+		if url, _ := result["url"].(string); url != "" {
+			urls = []any{url}
+		}
+	}
+	fmt.Println("Streaming. In VLC, Media ▸ Open Network Stream, and paste:")
+	for _, u := range urls {
+		fmt.Printf("  %v\n", u)
+	}
+	fmt.Println("A network caching of 300-500 ms keeps it close to live.")
+}
+
 func cmdScreenshot(inst *Instance) {
 	// Generous timeout: the shell may need a moment to capture.
 	result, err := inst.post("/screenshot", nil, 60*time.Second)
