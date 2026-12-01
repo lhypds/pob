@@ -9,14 +9,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         NSApplication.shared.setActivationPolicy(.regular)
         NSApplication.shared.activate(ignoringOtherApps: true)
 
-        // One Pob drives a desktop: there is one pointer and one focused
-        // window to drive it with, so a second copy would only fight the
-        // first for both. `open` reuses a running app, but the dev scripts
-        // run the binary directly, which is where a second one comes from.
+        // Several Pobs can run side by side, one per instance — each claims its
+        // own ~/.pob/<instance> directory and gets its own ports. What cannot
+        // happen is two copies of the same instance, which would share a
+        // directory and fight over its files.
         if !SettingsService.claimInstance() {
             let alert = NSAlert()
-            alert.messageText = "Pob is already running"
-            alert.informativeText = "Only one Pob can run at a time — it drives the desktop, and there is one pointer to drive it with. Use the window that is already open."
+            alert.messageText = "This instance is already running"
+            alert.informativeText = "Another Pob window is already running this instance. Use that window, or start a different instance with `pob launch`."
             alert.alertStyle = .warning
             alert.runModal()
             NSApplication.shared.terminate(nil)

@@ -1577,19 +1577,18 @@ static void on_activate(GtkApplication *app, gpointer data) {
         return;
     }
 
-    // One Pob drives a desktop: there is one pointer and one focused window
-    // to drive it with, so a second copy would only fight the first for both.
-    // GApplication normally hands a second launch to the running one and this
-    // never fires; it is here for the case where it cannot — no session bus,
-    // which is ordinary enough in a container.
+    // Several Pobs can run side by side, one per instance — each claims its
+    // own ~/.pob/<instance> directory and gets its own ports. What cannot
+    // happen is two copies of the same instance, which would share a
+    // directory and fight over its files.
     if (!settings_claim_instance()) {
         GtkWidget *dialog = gtk_message_dialog_new(
             NULL, GTK_DIALOG_MODAL, GTK_MESSAGE_WARNING, GTK_BUTTONS_OK,
-            "Pob is already running");
+            "This instance is already running");
         gtk_message_dialog_format_secondary_text(
             GTK_MESSAGE_DIALOG(dialog),
-            "Only one Pob can run at a time — it drives the desktop, and there "
-            "is one pointer to drive it with. Use the window that is already open.");
+            "Another Pob window is already running this instance. Use that "
+            "window, or start a different instance with `pob launch`.");
         gtk_dialog_run(GTK_DIALOG(dialog));
         gtk_widget_destroy(dialog);
         g_application_quit(G_APPLICATION(app));
@@ -1750,16 +1749,11 @@ int main(int argc, char **argv) {
     memset(&g_state, 0, sizeof(g_state));
     g_state.is_fullscreen = take_fullscreen_flag(&argc, argv);
 
-    // Unique, not NON_UNIQUE: a second launch should reach the Pob already
-    // running and present its window, not start a rival for the pointer.
-    // (G_APPLICATION_DEFAULT_FLAGS is the GLib 2.74 name for what
-    // G_APPLICATION_FLAGS_NONE meant; the old one is still needed to build on
-    // distributions that predate it.)
-#if GLIB_CHECK_VERSION(2, 74, 0)
-    GApplicationFlags app_flags = G_APPLICATION_DEFAULT_FLAGS;
-#else
-    GApplicationFlags app_flags = G_APPLICATION_FLAGS_NONE;
-#endif
+    // NON_UNIQUE: several instances can run side by side, each its own
+    // process. A unique GApplication would hand a second launch to the Pob
+    // already running instead of starting the instance asked for. Two copies
+    // of the same instance are still refused, by the lock in on_activate.
+    GApplicationFlags app_flags = G_APPLICATION_NON_UNIQUE;
     GtkApplication *app = gtk_application_new("com.gcc3.pob", app_flags);
     g_state.app = app;
     g_signal_connect(app, "activate", G_CALLBACK(on_activate), NULL);

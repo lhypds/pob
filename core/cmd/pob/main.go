@@ -11,7 +11,8 @@
 //
 //	pob                              show what is on this machine
 //	pob new "Work laptop"            create an instance and switch to it
-//	pob launch                       start the app (asks which, with several)
+//	pob launch                       start the app (asks which; space picks several)
+//	pob launch pb-a703 pb-5b2c       start several instances, one after another
 //	pob launch --start               start the app and run its macro
 //	pob launch --fullscreen          start it covering the whole screen, with
 //	                                 no toolbar — driven from here on
@@ -73,9 +74,12 @@ Commands:
                      instance inside it and the vnc:// address of its screen.
                      What the running instance is doing is status; with
                      --session, show that session instead
-  launch [instance]  Start the app. With more than one instance and nothing
-                     named, lists them and asks which to start — arrow keys to
-                     move, enter to start. <instance> is a name or an id
+  launch [instance…] Start the app. With nothing named, lists the instances and
+                     asks which to start — arrow keys to move, space to tick
+                     several, enter to start. Each instance runs on its own
+                     ports: MCP 8032/web 8033, then 8034/8035, and so on.
+                     <instance> is a name or an id; name several to start them
+                     all
   launch --start     Start the app and run its macro as soon as it is up.
                      --macropsl runs that file in its place
   launch --fullscreen
@@ -188,6 +192,7 @@ Examples:
   pob                          # what is on this machine?
   pob new "Work laptop"        # create an instance and switch to it
   pob launch                   # start the app (asks which, with several)
+  pob launch pb-a703 pb-5b2c   # start two instances side by side
   pob launch --start           # start it and run the macro straight away
   pob launch --fullscreen      # start it over the whole screen, no toolbar
   pob launch --msb             # start it in a Linux microVM of its own

@@ -19,6 +19,7 @@ const (
 	keyDown
 	keyEnter
 	keyCancel
+	keyToggle
 	keyOther
 )
 
@@ -27,13 +28,17 @@ const (
 // one under the cursor; q or Ctrl-C abandons the choice. A digit picks that
 // row outright, which is quicker than arrowing to it.
 //
-// Returns the index chosen and whether the terminal could be driven this way
-// at all; a false second return means nothing was drawn and the caller should
-// fall back to its numbered prompt.
-func chooseFromList(instances []storage.InstanceInfo, selected int) (int, bool) {
+// With multi, space ticks and unticks the row under the cursor, and enter
+// picks every ticked row — or the row under the cursor when none is ticked, so
+// a launch of one instance is still one keypress.
+//
+// Returns the indexes chosen (nil when cancelled) and whether the terminal
+// could be driven this way at all; a false second return means nothing was
+// drawn and the caller should fall back to its numbered prompt.
+func chooseFromList(instances []storage.InstanceInfo, selected int, multi bool) ([]int, bool) {
 	restore, ok := rawMode(os.Stdin)
 	if !ok {
-		return 0, false
+		return nil, false
 	}
 	// Put the terminal back before anything else can print, whichever way this
 	// function is left.
@@ -42,8 +47,14 @@ func chooseFromList(instances []storage.InstanceInfo, selected int) (int, bool) 
 	out := bufio.NewWriter(os.Stdout)
 	in := bufio.NewReader(os.Stdin)
 
-	fmt.Fprint(out, "Which instance? (↑/↓ to move, enter to start, q to cancel)\r\n")
-	drawList(out, instances, selected, false)
+	var ticked []bool
+	if multi {
+		ticked = make([]bool, len(instances))
+		fmt.Fprint(out, "Which instances? (↑/↓ to move, space to select, enter to start, q to cancel)\r\n")
+	} else {
+		fmt.Fprint(out, "Which instance? (↑/↓ to move, enter to start, q to cancel)\r\n")
+	}
+	drawList(out, instances, selected, ticked, false)
 	out.Flush()
 
 	// Every draw after the first goes back to the top of the list and over the
@@ -51,7 +62,7 @@ func chooseFromList(instances []storage.InstanceInfo, selected int) (int, bool) 
 	// second copy of the list below the first.
 	redraw := func(final bool) {
 		fmt.Fprintf(out, "\033[%dA", len(instances))
-		drawList(out, instances, selected, final)
+		drawList(out, instances, selected, ticked, final)
 		out.Flush()
 	}
 
@@ -61,17 +72,39 @@ func chooseFromList(instances []storage.InstanceInfo, selected int) (int, bool) 
 			selected = (selected - 1 + len(instances)) % len(instances)
 		case keyDown:
 			selected = (selected + 1) % len(instances)
+		case keyToggle:
+			if !multi {
+				continue
+			}
+			ticked[selected] = !ticked[selected]
 		case keyEnter:
+			var chosen []int
+			for i, on := range ticked {
+				if on {
+					chosen = append(chosen, i)
+				}
+			}
+			if len(chosen) == 0 {
+				chosen = []int{selected}
+				if multi {
+					ticked[selected] = true
+				}
+			}
 			redraw(true)
-			return selected, true
+			return chosen, true
 		case keyCancel:
 			redraw(true)
-			return -1, true
+			return nil, true
 		default:
 			if digit >= 1 && digit <= len(instances) {
 				selected = digit - 1
+				if multi {
+					for i := range ticked {
+						ticked[i] = i == selected
+					}
+				}
 				redraw(true)
-				return selected, true
+				return []int{selected}, true
 			}
 			continue // a key the chooser has no use for; nothing to redraw
 		}
@@ -79,16 +112,25 @@ func chooseFromList(instances []storage.InstanceInfo, selected int) (int, bool) 
 	}
 }
 
-// drawList writes one line per instance, the selected one marked and bold.
-// `final` drops the marker column's cursor, leaving the list on screen as a
-// record of what was picked.
-func drawList(out *bufio.Writer, instances []storage.InstanceInfo, selected int, final bool) {
+// drawList writes one line per instance, the selected one marked and bold, and
+// with ticked non-nil a checkbox in front of each. `final` drops the marker
+// column's cursor, leaving the list on screen as a record of what was picked.
+func drawList(out *bufio.Writer, instances []storage.InstanceInfo, selected int, ticked []bool, final bool) {
 	for i, info := range instances {
 		marker := "  "
-		if i == selected {
+		// The ticks are the record of a multi-select; a single pick keeps
+		// its marker on the row chosen.
+		if i == selected && (!final || ticked == nil) {
 			marker = "❯ "
 		}
-		line := fmt.Sprintf("%s%-24s %-9s %s", marker, info.Label(), info.ID, lastRun(info))
+		box := ""
+		if ticked != nil {
+			box = "[ ] "
+			if ticked[i] {
+				box = "[x] "
+			}
+		}
+		line := fmt.Sprintf("%s%s%-24s %-9s %s", marker, box, info.Label(), info.ID, lastRun(info))
 		if i == selected && !final {
 			line = "\033[1m" + line + "\033[0m"
 		}
@@ -110,6 +152,8 @@ func readKey(in *bufio.Reader) (int, int) {
 		return keyEnter, 0
 	case 'q', 'Q', 3: // 3 is Ctrl-C, which raw mode delivers as a byte
 		return keyCancel, 0
+	case ' ':
+		return keyToggle, 0
 	case 'k':
 		return keyUp, 0
 	case 'j':

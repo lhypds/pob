@@ -24,7 +24,7 @@ import (
 // and nothing on disk remembers it.
 func launchInstance(root string, fullscreen bool) *Instance {
 	if inst := theInstance(root); inst.Running {
-		fail("Pob is already running (%s)", inst.ID)
+		fail("%s is already running — pick another instance, or `pob new` for one", inst.ID)
 	}
 
 	app, err := findApp()
@@ -126,9 +126,10 @@ func exists(path string) bool {
 // through `open`, bare binaries get their own session with output appended to
 // <root>/app.log like the dev start scripts do.
 //
-// Plain `open`, not `open -n`: the caller has already established that Pob is
-// not running, and -n exists to start a second copy alongside a first, which
-// is the thing that is no longer wanted.
+// `open -n`, not plain `open`: other instances may already be running, and
+// plain `open` would only bring the running copy forward. Each copy claims its
+// own instance directory, so the new one comes up as the instance INSTANCE now
+// names.
 //
 // The app's own arguments go after `--args` on the bundle path, which is how
 // `open` tells them from its own; a bare binary takes them as they are.
@@ -138,7 +139,7 @@ func startApp(app, root string, fullscreen bool) error {
 		appArgs = append(appArgs, "--fullscreen")
 	}
 	if strings.HasSuffix(app, ".app") {
-		openArgs := []string{app}
+		openArgs := []string{"-n", app}
 		if len(appArgs) > 0 {
 			openArgs = append(openArgs, "--args")
 			openArgs = append(openArgs, appArgs...)

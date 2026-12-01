@@ -59,7 +59,7 @@ func cmdNew(root, name string) {
 		fmt.Printf("Created instance %s.\n", info.ID)
 	}
 	if running.Running {
-		fmt.Printf("Pob is still running as %s — quit it first, then `pob launch`.\n", running.ID)
+		fmt.Printf("%s keeps running — start this one beside it with `pob launch %s`.\n", running.ID, info.ID)
 		return
 	}
 	fmt.Println("It is now the current instance — start it with `pob launch`.")
@@ -74,7 +74,11 @@ func cmdNew(root, name string) {
 // worth asking: see msbCount. It is a --msb number and nothing else — this
 // desktop runs the one Pob, however many times the flag is typed.
 type launchOptions struct {
-	instance   string
+	instance string
+	// names is every non-flag argument as typed; instance is them joined. A
+	// launch of several instances is several names, each matched on its own
+	// when the joined string is not an instance — see launchTargets.
+	names      []string
 	start      bool
 	macroPSL   string
 	fullscreen bool
@@ -83,10 +87,8 @@ type launchOptions struct {
 	count      int
 }
 
-// cmdLaunch picks the instance to start and starts it. The running check
-// comes first: a Pob that is already up would refuse the launch anyway, and
-// refusing it after INSTANCE had been repointed would leave the machine
-// naming an instance it is not running.
+// cmdLaunch picks the instance to start and starts it. Other instances may
+// already be running; only the chosen one being up refuses the launch.
 //
 // With start, the macro runs as soon as the app is up — the two commands a
 // scheduled or scripted run is otherwise a wait between, since `pob start` on
@@ -103,14 +105,51 @@ func cmdLaunch(root string, opts launchOptions) {
 		cmdLaunchMSB(root, opts)
 		return
 	}
-	if inst := theInstance(root); inst.Running {
-		fail("Pob is already running (%s)", inst.ID)
+	// Several instances can run side by side, each on its own ports (see
+	// config.PortSlot), so what matters is whether the ones picked are
+	// already up.
+	targets := launchTargets(root, opts)
+	if targets == nil {
+		// Nothing to choose from, or no one to ask: whatever INSTANCE names,
+		// which is how the first instance on a machine is made.
+		launchOne(root, opts)
+		return
 	}
-	selectInstance(root, opts.instance)
-	// Resolved before the app is started, and against the instance selectInstance
-	// has just settled on, since a bare name is looked for in that instance's
-	// src/. A path that is not there is then answered on the spot, rather than
-	// after a launch that has nothing left to run.
+	if len(targets) == 1 {
+		setInstance(root, targets[0])
+		launchOne(root, opts)
+		return
+	}
+
+	// One after the other, each waited for: the app reads INSTANCE to know
+	// which instance it is, and pob-core picks its ports by trying them, so
+	// two coming up at the same moment could both read the same pointer or
+	// both pick the same ports. A launch is a couple of seconds, so the wait
+	// costs little and keeps every instance on its own.
+	var started, skipped []string
+	for _, info := range targets {
+		setInstance(root, info)
+		if inst := theInstance(root); inst.Running {
+			fmt.Printf("%s is already running — skipped.\n", inst.ID)
+			skipped = append(skipped, inst.ID)
+			continue
+		}
+		launchOne(root, opts)
+		started = append(started, info.ID)
+	}
+	fmt.Printf("Started %d instance(s): %s\n", len(started), strings.Join(started, ", "))
+	if len(skipped) > 0 {
+		fmt.Printf("Already running: %s\n", strings.Join(skipped, ", "))
+	}
+}
+
+// launchOne starts the instance INSTANCE now names, and runs its macro after
+// when the launch asked for that.
+func launchOne(root string, opts launchOptions) {
+	// Resolved before the app is started, and against the instance just
+	// settled on, since a bare name is looked for in that instance's src/. A
+	// path that is not there is then answered on the spot, rather than after a
+	// launch that has nothing left to run.
 	macro := ""
 	if opts.macroPSL != "" {
 		macro = resolveMacroPSL(theInstance(root), opts.macroPSL)
@@ -119,6 +158,73 @@ func cmdLaunch(root string, opts launchOptions) {
 	if opts.start {
 		cmdMacro(inst, macro)
 	}
+}
+
+// launchTargets is the instances a launch starts: those named on the command
+// line, those picked from the list, or nil — nothing listed, or no terminal to
+// ask on — for whatever INSTANCE already names.
+//
+// Names are matched joined first, so an instance called "Work laptop" still
+// arrives from two arguments; only when that is not an instance is each
+// argument taken as an instance of its own: `pob launch pb-f08d pb-5b2c`.
+func launchTargets(root string, opts launchOptions) []storage.InstanceInfo {
+	instances := storage.ListInstances(root)
+
+	if opts.instance != "" {
+		if info, ok := findInstance(instances, opts.instance); ok {
+			return []storage.InstanceInfo{info}
+		}
+		if len(opts.names) == 1 {
+			fail("no instance called %q — run `pob launch` to pick from the list", opts.instance)
+		}
+		var picked []storage.InstanceInfo
+		seen := map[string]bool{}
+		for _, name := range opts.names {
+			info, ok := findInstance(instances, name)
+			if !ok {
+				fail("no instance called %q — run `pob launch` to pick from the list", name)
+			}
+			if !seen[info.ID] {
+				seen[info.ID] = true
+				picked = append(picked, info)
+			}
+		}
+		return picked
+	}
+
+	if len(instances) == 0 || !isTerminal(os.Stdin) {
+		return nil
+	}
+
+	current := indexOfInstance(instances, storage.ResolveInstanceID(root))
+	if choice, handled := chooseFromList(instances, current, true); handled {
+		if choice == nil {
+			fmt.Println("Cancelled.")
+			os.Exit(0)
+		}
+		picked := make([]storage.InstanceInfo, len(choice))
+		for i, c := range choice {
+			picked[i] = instances[c]
+		}
+		return picked
+	}
+
+	// The numbered prompt takes several answers separated by commas or spaces.
+	plainList(instances, instances[current].ID)
+	answer := prompt(fmt.Sprintf("Which instances? (e.g. 1,3) [%d]: ", current+1))
+	fields := strings.FieldsFunc(answer, func(r rune) bool { return r == ',' || r == ' ' })
+	if len(fields) == 0 {
+		return []storage.InstanceInfo{instances[current]}
+	}
+	var picked []storage.InstanceInfo
+	for _, field := range fields {
+		choice, ok := answerToIndex(instances, field, current)
+		if !ok {
+			fail("%q is not one of the instances listed", field)
+		}
+		picked = append(picked, instances[choice])
+	}
+	return picked
 }
 
 // parseLaunchArgs splits what follows `launch` into the instance wanted, the
@@ -168,6 +274,7 @@ func parseLaunchArgs(args []string) launchOptions {
 			"      On this desktop there is the one Pob, whatever the number says",
 			msbCountFlag, msbCountFlag, opts.count)
 	}
+	opts.names = name
 	opts.instance = strings.TrimSpace(strings.Join(name, " "))
 	return opts
 }
@@ -208,14 +315,14 @@ func selectInstance(root, wanted string) {
 
 	// Arrow keys where the terminal can be put into raw mode; a typed number
 	// where it cannot.
-	if choice, handled := chooseFromList(instances, current); handled {
-		if choice < 0 {
+	if chosen, handled := chooseFromList(instances, current, false); handled {
+		if chosen == nil {
 			// Backing out of the list is an answer, not a failure: nothing is
 			// launched and INSTANCE stays where it was pointing.
 			fmt.Println("Cancelled.")
 			os.Exit(0)
 		}
-		setInstance(root, instances[choice])
+		setInstance(root, instances[chosen[0]])
 		return
 	}
 

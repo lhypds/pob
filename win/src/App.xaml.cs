@@ -47,14 +47,15 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
-        // One Pob drives a desktop: there is one pointer and one focused
-        // window to drive it with, so a second copy would only fight the
-        // first for both.
+        // Several Pobs can run side by side, one per instance — each claims its
+        // own ~/.pob/<instance> directory and gets its own ports. What cannot
+        // happen is two copies of the same instance, which would share a
+        // directory and fight over its files.
         if (!SettingsService.ClaimInstance())
         {
             MessageBox.Show(
-                "Only one Pob can run at a time — it drives the desktop, and there is one pointer to drive it with. Use the window that is already open.",
-                "Pob is already running", MessageBoxButton.OK, MessageBoxImage.Warning);
+                "Another Pob window is already running this instance. Use that window, or start a different instance with `pob launch`.",
+                "This instance is already running", MessageBoxButton.OK, MessageBoxImage.Warning);
             Shutdown();
             return;
         }
