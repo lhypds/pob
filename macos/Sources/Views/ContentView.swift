@@ -354,12 +354,18 @@ struct InstanceContentView: View {
         // macOS 26 draws a light capsule behind every toolbar item; hidden
         // for the badge, which is a label rather than a control — the id
         // reads as the window's name, not as a button waiting to be pressed.
+        // The API only exists in the macOS 26 SDK (Swift 6.2+), so older
+        // toolchains skip it at compile time as well as at runtime.
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             ToolbarItem(placement: .automatic) { instanceBadge }
                 .sharedBackgroundVisibility(.hidden)
         } else {
             ToolbarItem(placement: .automatic) { instanceBadge }
         }
+        #else
+        ToolbarItem(placement: .automatic) { instanceBadge }
+        #endif
         ToolbarItem(placement: .automatic) { Spacer() }
         toolbarFileItems
         toolbarActionItems
