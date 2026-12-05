@@ -223,6 +223,20 @@ if [[ "$SYSTEM" == "macos" ]]; then
   ditto -c -k --sequesterRsrc --keepParent "$MACOS_DIST" "$MACOS_ZIP"
   ASSETS+=("$MACOS_ZIP")
 
+  # The dmg is the same folder for people who install by dragging: Pob.app,
+  # an Applications link to drop it on, and the README and the LICENSE. The
+  # zip stays because get.sh downloads it.
+  MACOS_DMG="Pob-${VERSION}-macos.dmg"
+  DMG_STAGE="$(mktemp -d)"
+  echo "==> Building $MACOS_DMG"
+  rm -f "$MACOS_DMG"
+  ditto "$MACOS_DIST" "$DMG_STAGE/Pob"
+  ln -s /Applications "$DMG_STAGE/Pob/Applications"
+  hdiutil create -volname "Pob $VERSION" -srcfolder "$DMG_STAGE/Pob" \
+    -fs HFS+ -format UDZO -ov "$MACOS_DMG" > /dev/null
+  rm -rf "$DMG_STAGE"
+  ASSETS+=("$MACOS_DMG")
+
   # ── build Linux (via Docker, one zip per architecture) ─────────────────────
   for ARCH in $LINUX_ARCHS; do
     echo "==> Building Linux/X11 (linux/$ARCH, via Docker)…"
@@ -300,5 +314,5 @@ for Z in "${ASSETS[@]}"; do
 done
 
 # ── cleanup ──────────────────────────────────────────────────────────────────
-echo "==> Cleaning up zip files…"
-rm -f Pob-*.zip
+echo "==> Cleaning up zip and dmg files…"
+rm -f Pob-*.zip Pob-*.dmg

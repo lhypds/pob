@@ -74,7 +74,9 @@ Update `VERSION`, then run `release.sh`. What it builds follows the
 
 - `SYSTEM=macos` (requires Docker running) — builds all shells:
   - `Pob-<version>-macos.zip` — the app bundle from `macos/build.sh`
-    (`pob-core` embedded)
+    (`pob-core` embedded); `get.sh` installs from this one
+  - `Pob-<version>-macos.dmg` — the same folder as a disk image, with an
+    `Applications` link to drag `Pob.app` onto
   - `Pob-<version>-linux-amd64.zip` and `Pob-<version>-linux-arm64.zip` —
     `pob` + `pob-core` side by side, built by `linux-x11/build_docker.sh`
     (Go core cross-compiled on the host, GTK shell compiled in a Debian

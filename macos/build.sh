@@ -28,15 +28,15 @@ BINARY_SRC="$MACOS_DIR/.build/$CONFIG/$APP_NAME"
 CORE_BINARY="$ROOT_DIR/core/bin/pob-core"
 CLI_BINARY="$ROOT_DIR/core/bin/pob"
 
-# ── clean old zips ───────────────────────────────────────────────────────────
-# The macOS zip itself is made by release.sh, but a build here is still a build:
+# ── clean old zips and dmgs ─────────────────────────────────────────────────
+# The macOS zip and dmg are made by release.sh, but a build here is still a build:
 # a zip of another version is stale the moment this one starts, and release.sh
-# globs Pob-*.zip — one left behind looks like an asset of this release.
-for OLD in "$ROOT_DIR"/Pob-*.zip; do
+# globs Pob-*.zip / Pob-*.dmg — one left behind looks like an asset of this release.
+for OLD in "$ROOT_DIR"/Pob-*.zip "$ROOT_DIR"/Pob-*.dmg; do
     [[ -e "$OLD" ]] || continue
-    OLD_VERSION="${OLD##*/}"; OLD_VERSION="${OLD_VERSION%.zip}"; OLD_VERSION="${OLD_VERSION#Pob-}"
+    OLD_VERSION="${OLD##*/}"; OLD_VERSION="${OLD_VERSION%.*}"; OLD_VERSION="${OLD_VERSION#Pob-}"
     if [[ "${OLD_VERSION%%-*}" != "$VERSION" ]]; then
-        echo "Removing old zip: ${OLD##*/}"
+        echo "Removing old release file: ${OLD##*/}"
         rm -f "$OLD"
     fi
 done
