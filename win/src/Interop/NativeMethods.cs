@@ -68,12 +68,15 @@ internal static class NativeMethods
     public const uint INPUT_MOUSE = 0;
     public const uint INPUT_KEYBOARD = 1;
 
+    public const uint MOUSEEVENTF_MOVE = 0x0001;
     public const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
     public const uint MOUSEEVENTF_LEFTUP = 0x0004;
     public const uint MOUSEEVENTF_RIGHTDOWN = 0x0008;
     public const uint MOUSEEVENTF_RIGHTUP = 0x0010;
     public const uint MOUSEEVENTF_WHEEL = 0x0800;
     public const uint MOUSEEVENTF_HWHEEL = 0x1000;
+    public const uint MOUSEEVENTF_VIRTUALDESK = 0x4000;
+    public const uint MOUSEEVENTF_ABSOLUTE = 0x8000;
 
     public const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
     public const uint KEYEVENTF_KEYUP = 0x0002;
@@ -128,6 +131,30 @@ internal static class NativeMethods
         {
             type = INPUT_MOUSE,
             u = new INPUTUNION { mi = new MOUSEINPUT { dwFlags = flags, mouseData = data } },
+        };
+    }
+
+    // A pointer move to a screen position, as input rather than as a cursor
+    // placement. Absolute moves are given in 0..65535 across the whole virtual
+    // desktop, whatever its size in pixels.
+    public static INPUT MouseMoveInput(int x, int y)
+    {
+        int left = GetSystemMetrics(SM_XVIRTUALSCREEN);
+        int top = GetSystemMetrics(SM_YVIRTUALSCREEN);
+        int width = Math.Max(GetSystemMetrics(SM_CXVIRTUALSCREEN), 2);
+        int height = Math.Max(GetSystemMetrics(SM_CYVIRTUALSCREEN), 2);
+        return new INPUT
+        {
+            type = INPUT_MOUSE,
+            u = new INPUTUNION
+            {
+                mi = new MOUSEINPUT
+                {
+                    dx = (int)Math.Round((x - left) * 65535.0 / (width - 1)),
+                    dy = (int)Math.Round((y - top) * 65535.0 / (height - 1)),
+                    dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
+                },
+            },
         };
     }
 

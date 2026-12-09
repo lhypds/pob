@@ -197,8 +197,26 @@ public static class MouseService
     // happened. 50 ms, matching the macOS and Linux shells.
     private static void ArriveAt(int x, int y)
     {
-        NativeMethods.SetCursorPos(x, y);
+        MovePointer(x, y);
         Thread.Sleep(50);
+    }
+
+    // Moves the pointer the way a mouse does: as input. SetCursorPos on its own
+    // only places the cursor — the window under it is told the pointer is
+    // somewhere new, but no mouse input ever went through the system, and input
+    // is what a drag-and-drop is made of. The shell's own drags (a taskbar
+    // icon, a file on the desktop) and OLE drag-and-drop decide that a drag has
+    // begun, and where it is now, from mouse input; with the button down and
+    // the cursor merely placed they see a press that never went anywhere. A
+    // rubber-band selection only reads where the cursor is, which is why that
+    // one worked either way.
+    //
+    // The input move is given in 65536ths of the virtual desktop, so it can
+    // land a pixel off; SetCursorPos afterwards puts it exactly.
+    private static void MovePointer(int x, int y)
+    {
+        NativeMethods.Send(NativeMethods.MouseMoveInput(x, y));
+        NativeMethods.SetCursorPos(x, y);
     }
 
     private static void ButtonEvent(bool right, bool press)
@@ -254,7 +272,7 @@ public static class MouseService
             for (int i = 1; i <= steps; i++)
             {
                 double t = (double)i / steps;
-                NativeMethods.SetCursorPos(rx + (int)((ex - rx) * t), ry + (int)((ey - ry) * t));
+                MovePointer(rx + (int)((ex - rx) * t), ry + (int)((ey - ry) * t));
                 // Keep the overlay arrow tracking the real pointer so the two
                 // don't show as separate cursors during the drag.
                 PostDisplayPos(px + (endX - px) * t, py + (endY - py) * t);
@@ -308,7 +326,7 @@ public static class MouseService
             // the time each sleep overruns by does not add up.
             int wait = (int)(points[i].Ms - pressed.ElapsedMilliseconds);
             if (wait > 0) Thread.Sleep(wait);
-            if (ToScreen(points[i].X, points[i].Y, out rx, out ry)) NativeMethods.SetCursorPos(rx, ry);
+            if (ToScreen(points[i].X, points[i].Y, out rx, out ry)) MovePointer(rx, ry);
             // Keep the overlay arrow tracking the real pointer so the two
             // don't show as separate cursors during the drag.
             PostDisplayPos(points[i].X, points[i].Y);
