@@ -85,6 +85,7 @@ func (f *fakeTarget) Click() error                { f.record("click"); return ni
 func (f *fakeTarget) RightClick() error           { f.record("rightClick"); return nil }
 func (f *fakeTarget) DoubleClick() error          { f.record("doubleClick"); return nil }
 func (f *fakeTarget) Drag(dx, dy float64) error   { f.record("drag %v %v", dx, dy); return nil }
+func (f *fakeTarget) DragPath(path string) error  { f.record("dragPath %s", path); return nil }
 func (f *fakeTarget) Scroll(dx, dy int) error     { f.record("scroll %d %d", dx, dy); return nil }
 func (f *fakeTarget) TypeText(text string) error  { f.record("type %s", text); return nil }
 func (f *fakeTarget) KeyPress(key string) error   { f.record("key %s", key); return nil }
@@ -184,6 +185,22 @@ func TestAbsoluteMoveAndDrag(t *testing.T) {
 	want := []string{"moveTo 100 50", "moveTo 140 65", "moveTo 100 50", "drag 40 15"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// The view page sends a drag whole, with the time each point was reached, and
+// it goes to the machine as one call: times counted from the press, never
+// running backwards.
+func TestRecordedDrag(t *testing.T) {
+	got := run(t, "drag=100,50,1000;120,60,1016;140,65,1010;140,65,1900").calls
+	want := []string{"dragPath 100,50,0;120,60,16;140,65,16;140,65,900"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	for _, bad := range []string{"drag=1,2,0", "drag=1,2,0;3,4", "drag=1,2,0;a,b,c"} {
+		if calls := run(t, bad).calls; len(calls) != 0 {
+			t.Errorf("%q reached the machine: %q", bad, calls)
+		}
 	}
 }
 

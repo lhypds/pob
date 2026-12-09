@@ -278,6 +278,12 @@ public static class CoreBridge
                         MemberDouble(parameters, "dx", 0), MemberDouble(parameters, "dy", 0), null);
                 break;
 
+            case "mouse.dragPath":
+                if (id != null)
+                    MouseService.Enqueue(MouseJobType.DragPath, id, 0, 0,
+                        MemberString(parameters, "path", ""));
+                break;
+
             case "mouse.scroll":
                 if (id != null)
                     MouseService.Enqueue(MouseJobType.Scroll, id,

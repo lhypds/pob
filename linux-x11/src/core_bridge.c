@@ -323,6 +323,12 @@ static void dispatch(JsonObject *msg) {
                                   member_double(params, "dx", 0),
                                   member_double(params, "dy", 0), NULL);
 
+    } else if (g_str_equal(method, "mouse.dragPath")) {
+        const gchar *path = params
+            ? json_object_get_string_member_with_default(params, "path", "")
+            : "";
+        if (id) mouse_enqueue_job(MOUSE_JOB_DRAG_PATH, id, 0, 0, path);
+
     } else if (g_str_equal(method, "mouse.scroll")) {
         if (id) mouse_enqueue_job(MOUSE_JOB_SCROLL, id,
                                   member_double(params, "dx", 0),

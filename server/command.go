@@ -17,6 +17,11 @@ type Target interface {
 	RightClick() error
 	DoubleClick() error
 	Drag(dx, dy float64) error
+	// DragPath replays a drag the way it was made: "x,y,t;x,y,t;…", each
+	// point in screenshot pixels and t the milliseconds since the button went
+	// down. The button goes down at the first point and comes up at the last,
+	// and every point in between is reached at its own time.
+	DragPath(path string) error
 	Scroll(dx, dy int) error
 	TypeText(text string) error
 	KeyPress(key string) error
@@ -109,6 +114,22 @@ func (c *controller) run(body string) {
 
 	case "mouse":
 		c.mouse(strings.TrimSpace(argument))
+
+	case "drag":
+		// A whole drag in one command: the page records where the pointer
+		// went and when, and sends it once the button is up. Nothing reaches
+		// the machine while the gesture is being made, so a slow link costs
+		// one wait at the end rather than a stutter all the way through — and
+		// the drag is played back at the speed it was made, pauses included,
+		// which is what the things that only answer to a held or a slow drag
+		// are waiting for.
+		path, ok := normalizeDragPath(strings.TrimSpace(argument))
+		if !ok {
+			c.logf("Server: bad drag path (%d bytes)", len(argument))
+			return
+		}
+		c.holding = false
+		c.fail("drag", c.target.DragPath(path))
 
 	case "consumer":
 		// Media and brightness keys. The Pob Keyboard offers them on a Mac
@@ -213,6 +234,54 @@ func (c *controller) mouse(argument string) {
 	default:
 		c.logf("Server: unknown mouse action %q", action)
 	}
+}
+
+// What a recorded drag may be. A pointer reports itself a hundred-odd times a
+// second, so the point cap is most of a minute of drag; the time cap is what
+// keeps one request from holding the machine's button down indefinitely.
+const (
+	maxDragPoints = 6000
+	maxDragMillis = 60000
+)
+
+// normalizeDragPath checks a "x,y,t;x,y,t;…" path and writes it back out in
+// the one form the shells have to read: integers, at least two points, times
+// counted from the first point and never running backwards.
+func normalizeDragPath(s string) (string, bool) {
+	parts := strings.Split(s, ";")
+	if len(parts) < 2 || len(parts) > maxDragPoints {
+		return "", false
+	}
+	var out strings.Builder
+	base, last := 0, 0
+	for i, part := range parts {
+		fields := strings.Split(part, ",")
+		if len(fields) != 3 {
+			return "", false
+		}
+		var v [3]int
+		for j, field := range fields {
+			n, err := strconv.Atoi(strings.TrimSpace(field))
+			if err != nil {
+				return "", false
+			}
+			v[j] = n
+		}
+		if i == 0 {
+			base = v[2]
+		}
+		t := min(max(v[2]-base, last), maxDragMillis)
+		last = t
+		if i > 0 {
+			out.WriteByte(';')
+		}
+		out.WriteString(strconv.Itoa(v[0]))
+		out.WriteByte(',')
+		out.WriteString(strconv.Itoa(v[1]))
+		out.WriteByte(',')
+		out.WriteString(strconv.Itoa(t))
+	}
+	return out.String(), true
 }
 
 // parseMouse reads "ACTION(x,y)".

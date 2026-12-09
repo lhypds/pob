@@ -117,6 +117,7 @@ unchanged. One command per request body:
 | `typing` | `typing=<text>` | Type `<text>` at the current keyboard focus |
 | `keycode` | `keycode=<chord>` | Press keys. `,` separates keys pressed in turn, `+` joins keys held together — `CTRL+c,CTRL+v`. Uses the HID names in [Key names](04_Keys.md) |
 | `mouse` | `mouse=ACTION(x,y)` | Pointer action: `MOVE`, `MOVE_TO`, `CLICK`, `RIGHT_CLICK`, `DOUBLE_CLICK`, `PRESS`, `RELEASE`, `SCROLL` |
+| `drag` | `drag=x,y,t;x,y,t;…` | A whole drag, replayed as it was made. Each point is absolute, in screenshot pixels, with the milliseconds since the press |
 | `consumer` | `consumer=<usage>` | Media and brightness keys. Accepted and ignored — the shells post plain key events and have nowhere to put a consumer-control usage |
 
 `MOVE` is a delta, the way the board sends one. **`MOVE_TO` is absolute**, in
@@ -134,7 +135,25 @@ curl -X POST --data 'mouse=CLICK(0,0)'       http://192.168.1.40:8033/pb-a703/
 ```
 
 A drag is the same idea with `PRESS` and `RELEASE` around it: press where it
-starts, move to where it ends, release. Pob replays it as one drag.
+starts, move to where it ends, release. Pob replays it as one drag, in a
+straight line and at a fixed speed.
+
+**`drag` sends one whole**, path and timing together:
+
+```
+curl -X POST --data 'drag=200,300,0;200,300,400;420,310,900;640,400,1300;640,400,1800' \
+     http://192.168.1.40:8033/pb-a703/
+```
+
+The button goes down at the first point and comes up at the last, and every
+point in between is reached at its own time — here a 400 ms hold before
+setting off and half a second over the drop target before letting go. Nothing
+happens on the machine until the command arrives, and the reply comes once the
+drag has been played out. It is what the [view page](12_Web%20UI.md) sends:
+over a slow link a drag fed through a move at a time stutters, and the things
+that only answer to a held or an unhurried drag — a file, a tab, a drop zone
+on a web page — never see one in a fixed-length swipe. At least two points, at
+most a minute.
 
 An optional `seq=<token>&` prefix makes a retry safe to send twice:
 

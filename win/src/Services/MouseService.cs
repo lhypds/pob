@@ -8,6 +8,8 @@
 // stays responsive; the worker answers the pending JSON-RPC request through
 // CoreBridge's thread-safe responders.
 using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Globalization;
 using System.Windows;
 using Pob.Interop;
 
@@ -19,6 +21,7 @@ public enum MouseJobType
     RightClick,
     DoubleClick,
     Drag,
+    DragPath,
     Scroll,
     Type,
     KeyPress,
@@ -144,6 +147,7 @@ public static class MouseService
                 case MouseJobType.RightClick: DoClick(right: true); break;
                 case MouseJobType.DoubleClick: DoDoubleClick(); break;
                 case MouseJobType.Drag: DoDrag(job.Dx, job.Dy); break;
+                case MouseJobType.DragPath: DoDragPath(job.Text); break;
                 case MouseJobType.Scroll: DoScroll(job.Dx, job.Dy); break;
                 case MouseJobType.Type: DoType(job.Text); break;
                 case MouseJobType.KeyPress: failure = DoKeyPress(job.Text); break;
@@ -265,6 +269,55 @@ public static class MouseService
         // window edge is held at the edge, and the drawn cursor has to agree
         // with where the cursor actually is.
         GetVirtualPos(out endX, out endY);
+        PostDisplayPos(endX, endY);
+    }
+
+    // Replays a drag the way it was made: "x,y,t;x,y,t;…", absolute screenshot
+    // pixels and milliseconds since the press. The button goes down at the
+    // first point and comes up at the last, and each point in between is
+    // reached at its own time — so a pause before setting off, a slow stretch
+    // and a wait over the drop target are all still in it. Those are what a
+    // drag-and-drop is recognised by; a drag of fixed length in a straight
+    // line has none of them.
+    private static void DoDragPath(string path)
+    {
+        var points = new List<(double X, double Y, double Ms)>();
+        foreach (string part in path.Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            string[] fields = part.Split(',');
+            if (fields.Length != 3
+                || !double.TryParse(fields[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double x)
+                || !double.TryParse(fields[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double y)
+                || !double.TryParse(fields[2], NumberStyles.Float, CultureInfo.InvariantCulture, out double ms))
+                continue;
+            // Held inside the window like any other cursor position: a drag
+            // that ran off the picture stops at its edge.
+            ClampToWindow(ref x, ref y);
+            points.Add((x, y, ms));
+        }
+        if (points.Count < 2 || !ToScreen(points[0].X, points[0].Y, out int rx, out int ry)) return;
+
+        SavePointer(out int sx, out int sy);
+        PostDisplayPos(points[0].X, points[0].Y);
+        ArriveAt(rx, ry);
+        ButtonEvent(right: false, press: true);
+        var pressed = Stopwatch.StartNew();
+        for (int i = 1; i < points.Count; i++)
+        {
+            // Measured against the press rather than slept step by step, so
+            // the time each sleep overruns by does not add up.
+            int wait = (int)(points[i].Ms - pressed.ElapsedMilliseconds);
+            if (wait > 0) Thread.Sleep(wait);
+            if (ToScreen(points[i].X, points[i].Y, out rx, out ry)) NativeMethods.SetCursorPos(rx, ry);
+            // Keep the overlay arrow tracking the real pointer so the two
+            // don't show as separate cursors during the drag.
+            PostDisplayPos(points[i].X, points[i].Y);
+        }
+        ButtonEvent(right: false, press: false);
+        RestorePointer(sx, sy);
+
+        (double endX, double endY, _) = points[^1];
+        SetVirtualPos(endX, endY);
         PostDisplayPos(endX, endY);
     }
 

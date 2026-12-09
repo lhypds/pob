@@ -83,6 +83,14 @@ way over, and sent as `MOVE_TO`. Click, double-click, right-click, drag and
 scroll all work, the same gestures as the trackpad — minus the guessing, since
 here you can see what you are pointing at.
 
+A drag is recorded and sent whole. While the button is down nothing goes to
+the machine and its pointer stays where it was; on release the path goes over
+as one [`drag`](10_Operation%20API.md) command, with the time each point was
+reached, and Pob plays it back at the speed it was made — the pause before
+setting off and the wait over the drop target included. So a drag shows up on
+the picture after you let go, not while you are making it, and takes as long
+to play as it took to make.
+
 **Or push the pointer instead.** The pair of buttons at the far left of the
 bottom row turns the picture into a trackpad: the same gesture code the
 control page runs, so a touch no longer says where to go, it says how far to

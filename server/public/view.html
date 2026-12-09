@@ -306,6 +306,9 @@
 
       const CLICK_MOVE_THRESHOLD = 6; // px below which a gesture is a tap, not a drag
       const DOUBLE_CLICK_WINDOW_MS = 300;
+      // A pointer reports itself far more often than a replayed drag needs.
+      // Points closer together than this are dropped as they are recorded.
+      const DRAG_SAMPLE_MS = 8;
 
       const stage = document.getElementById("stage");
       const status = document.getElementById("status");
@@ -502,7 +505,18 @@
       function attachDirect(surface) {
         let start = null; // where the press went down, in screenshot pixels
         let startClient = null; // and on screen, to measure the slop against
-        let dragging = false; // past the slop: Pob is holding the button
+        let dragging = false; // past the slop: this gesture is a drag
+        // Where the pointer has been since the press and when, as [x, y, ms
+        // since the press]. Nothing is sent while a drag is being made: the
+        // machine may be a long way away, and a drag fed to it a move at a
+        // time arrives as a stutter with the release trailing behind. The
+        // whole path goes in one command once the button is up, and Pob plays
+        // it back at the speed it was made — the pause before setting off and
+        // the wait over the drop target included, which is what a
+        // drag-and-drop is told apart from a twitch by. The machine's pointer
+        // stays where it was until then.
+        let path = [];
+        let pressedAt = 0;
         let pendingClickTimer = null; // a click held back in case a second tap follows
         let claimed = false; // this gesture claimed a pending click, so it is the second tap
 
@@ -516,6 +530,8 @@
           start = point;
           startClient = [e.clientX, e.clientY];
           dragging = false;
+          pressedAt = e.timeStamp;
+          path = [[point[0], point[1], 0]];
           // A touch inside the double-click window is the second half of a
           // double-tap: claim the click that was held back, and let this
           // gesture's lift decide whether it was a double-click or a drag.
@@ -529,21 +545,27 @@
 
         function onPointerMove(e) {
           if (!start) return;
+          // A mouse moving with no button down has let go somewhere this page
+          // never heard about. Finish the gesture here rather than go on
+          // recording a drag nobody is making.
+          if (e.pointerType === "mouse" && e.buttons === 0) {
+            endGesture(e);
+            return;
+          }
           const point = pointAt(e);
           if (!point) return;
-          if (!dragging) {
-            if (Math.hypot(e.clientX - startClient[0], e.clientY - startClient[1]) <= CLICK_MOVE_THRESHOLD) {
-              return; // still a tap as far as anyone knows
-            }
-            // Past the slop: grab where the finger went down, not where it is
-            // now, so the drag picks up what was under it to begin with.
+          // Recorded from the press on, slop included: the path starts where
+          // the button went down, so the drag picks up what was under it to
+          // begin with, and the time spent getting past the slop is part of
+          // how the drag was made.
+          const at = Math.round(e.timeStamp - pressedAt);
+          if (at - path[path.length - 1][2] >= DRAG_SAMPLE_MS) path.push([point[0], point[1], at]);
+          if (
+            !dragging &&
+            Math.hypot(e.clientX - startClient[0], e.clientY - startClient[1]) > CLICK_MOVE_THRESHOLD
+          ) {
             dragging = true;
-            Pob.enqueue(`mouse=MOVE_TO(${start[0]},${start[1]})`);
-            Pob.enqueue("mouse=PRESS(0,0)");
           }
-          // Coalesced: the newest position is the only one worth sending.
-          Pob.moveTo(point[0], point[1]);
-          Pob.pump();
         }
 
         function endGesture(e) {
@@ -558,13 +580,14 @@
           // captured throws, and pointerup releases it implicitly anyway.
           if (surface.hasPointerCapture?.(e.pointerId)) surface.releasePointerCapture(e.pointerId);
 
+          const recorded = path;
+          path = [];
+
           if (wasDragging) {
-            // Put the last position in the queue rather than leaving it
-            // coalesced, so the release cannot overtake the move that says
-            // where the drop happened.
-            Pob.moveTo(point[0], point[1]);
-            Pob.flushMoveTo();
-            Pob.enqueue("mouse=RELEASE(0,0)");
+            // The drop: where the button came up, and when — however long the
+            // pointer sat there first.
+            recorded.push([point[0], point[1], Math.round(e.timeStamp - pressedAt)]);
+            Pob.enqueue("drag=" + recorded.map((p) => p.join(",")).join(";"));
             return;
           }
 
@@ -586,14 +609,13 @@
         }
 
         // A cancelled gesture (the system took over the touch, e.g. an edge
-        // swipe) must not turn into a click — but a held button must still be
-        // let go, or it stays stuck down on the target machine.
+        // swipe) must not turn into a click or a drag. Nothing has been sent
+        // for it yet, so forgetting it is all there is to do.
         function cancelGesture() {
-          const wasDragging = dragging;
           start = null;
           dragging = false;
           claimed = false;
-          if (wasDragging) Pob.enqueue("mouse=RELEASE(0,0)");
+          path = [];
         }
 
         // Scrolling acts where the pointer is, so go there first.
@@ -627,7 +649,7 @@
 
       // --- which way it points -----------------------------------------------
       // One of the two is attached at a time; switching detaches the other,
-      // which is also what lets go of a button held mid-gesture.
+      // which is also what drops a gesture caught halfway.
       stage.addEventListener("contextmenu", (e) => e.preventDefault());
 
       let pointing = null;

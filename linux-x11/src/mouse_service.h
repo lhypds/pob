@@ -17,6 +17,7 @@ typedef enum {
     MOUSE_JOB_RIGHT_CLICK,
     MOUSE_JOB_DOUBLE_CLICK,
     MOUSE_JOB_DRAG,
+    MOUSE_JOB_DRAG_PATH,
     MOUSE_JOB_SCROLL,
     MOUSE_JOB_TYPE,
     MOUSE_JOB_KEY_PRESS,
@@ -39,7 +40,8 @@ void mouse_reset_cursor(void);              // -> (20, 20)
 void mouse_move_by(double dx, double dy);
 
 // Queue a blocking action; `id` is the JSON-RPC request id to answer,
-// `text` is the payload for TYPE ("text") and KEY_PRESS ("key").
+// `text` is the payload for TYPE ("text"), KEY_PRESS ("key") and DRAG_PATH
+// ("x,y,t;x,y,t;…" — screenshot pixels and milliseconds since the press).
 // Both strings are copied.
 void mouse_enqueue_job(MouseJobType type, const char *id, double dx, double dy, const char *text);
 

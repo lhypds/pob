@@ -280,6 +280,10 @@ final class CoreBridge: ObservableObject {
             guard let id else { return }
             handleDrag(id: id, params: params)
 
+        case "mouse.dragPath":
+            guard let id else { return }
+            handleDragPath(id: id, params: params)
+
         case "mouse.scroll":
             guard let id else { return }
             handleScroll(id: id, params: params)
@@ -444,6 +448,40 @@ final class CoreBridge: ObservableObject {
                     x: startPos.x + (endPos.x - startPos.x) * t,
                     y: startPos.y + (endPos.y - startPos.y) * t
                 ))
+            }
+            self.mouse.moveCursor(to: endPos)
+            self.respond(id: id, result: ["x": Double(endPos.x), "y": Double(endPos.y)])
+        }
+    }
+
+    /// A recorded drag: "x,y,t;x,y,t;…", absolute screenshot pixels and
+    /// milliseconds since the press. See MouseService.performDragPath.
+    private func handleDragPath(id: Any, params: [String: Any]) {
+        var pixels: [CGPoint] = []
+        var times: [TimeInterval] = []
+        for part in (params["path"] as? String ?? "").split(separator: ";") {
+            let fields = part.split(separator: ",").compactMap { Double($0) }
+            guard fields.count == 3 else { continue }
+            // Held inside the window like any other cursor position: a drag
+            // that ran off the picture stops at its edge.
+            pixels.append(self.mouse.clamped(CGPoint(x: fields[0], y: fields[1])))
+            times.append(fields[2] / 1000)
+        }
+        guard pixels.count >= 2, let endPos = pixels.last else {
+            respondError(id: id, message: "A drag path needs at least two points")
+            return
+        }
+        Task {
+            guard let ctx = await self.currentContext() else {
+                self.respondError(id: id, message: "No window available to map screenshot coordinates")
+                return
+            }
+            let path = zip(pixels, times).map {
+                (point: ctx.toCGEventPoint(pixelX: $0.x, pixelY: $0.y), at: $1)
+            }
+            self.mouse.moveCursor(to: pixels[0])
+            await self.mouse.performDragPath(path) { index in
+                self.mouse.moveCursor(to: pixels[index])
             }
             self.mouse.moveCursor(to: endPos)
             self.respond(id: id, result: ["x": Double(endPos.x), "y": Double(endPos.y)])

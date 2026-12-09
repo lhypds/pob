@@ -623,13 +623,6 @@
     moveTo(x, y) {
       pendingTo = [Math.round(x), Math.round(y)];
     },
-    // flushMoveTo puts a coalesced absolute move in the queue, so what comes
-    // next is ordered after it — a release must not overtake the move that
-    // says where it happened.
-    flushMoveTo() {
-      const to = takeMoveTo();
-      if (to) enqueue(`mouse=MOVE_TO(${to[0]},${to[1]})`);
-    },
     scrollBy(notches) {
       pendingScroll += notches;
     },

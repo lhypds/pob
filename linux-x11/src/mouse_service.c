@@ -8,6 +8,7 @@
 #include <X11/Xlib.h>
 #include <X11/extensions/XTest.h>
 #include <X11/keysym.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -234,6 +235,61 @@ static void do_drag(Display *dpy, double dx, double dy) {
     // where the cursor actually is.
     mouse_get_virtual_pos(&end_x, &end_y);
     post_display_pos(end_x, end_y);
+}
+
+// Replays a drag the way it was made: "x,y,t;x,y,t;…", absolute screenshot
+// pixels and milliseconds since the press. The button goes down at the first
+// point and comes up at the last, and each point in between is reached at its
+// own time — so a pause before setting off, a slow stretch and a wait over the
+// drop target are all still in it. Those are what a drag-and-drop is
+// recognised by; a drag of fixed length in a straight line has none of them.
+static void do_drag_path(Display *dpy, const char *path) {
+    gchar **parts = g_strsplit(path, ";", -1);
+    guint count = g_strv_length(parts);
+    double *xs = g_new(double, count + 1);
+    double *ys = g_new(double, count + 1);
+    gint64 *at = g_new(gint64, count + 1); // microseconds since the press
+    guint n = 0;
+    for (guint i = 0; i < count; i++) {
+        double x, y, ms;
+        if (sscanf(parts[i], "%lf,%lf,%lf", &x, &y, &ms) != 3) continue;
+        // Held inside the window like any other cursor position: a drag that
+        // ran off the picture stops at its edge.
+        clamp_to_window(&x, &y);
+        xs[n] = x;
+        ys[n] = y;
+        at[n] = (gint64)(ms * 1000);
+        n++;
+    }
+    g_strfreev(parts);
+
+    int rx, ry;
+    if (n >= 2 && to_root(xs[0], ys[0], &rx, &ry)) {
+        int sx, sy;
+        save_pointer(dpy, &sx, &sy);
+        post_display_pos(xs[0], ys[0]);
+        arrive_at(dpy, rx, ry);
+        fake_button(dpy, Button1, True);
+        gint64 pressed = g_get_monotonic_time();
+        for (guint i = 1; i < n; i++) {
+            // Measured against the press rather than slept step by step, so
+            // the time each sleep overruns by does not add up.
+            gint64 wait = at[i] - (g_get_monotonic_time() - pressed);
+            if (wait > 0) g_usleep((gulong)wait);
+            if (to_root(xs[i], ys[i], &rx, &ry)) move_pointer(dpy, rx, ry);
+            // Keep the overlay arrow tracking the real pointer so the two
+            // don't show as separate cursors during the drag.
+            post_display_pos(xs[i], ys[i]);
+        }
+        fake_button(dpy, Button1, False);
+        restore_pointer(dpy, sx, sy);
+        set_virtual_pos(xs[n - 1], ys[n - 1]);
+        post_display_pos(xs[n - 1], ys[n - 1]);
+    }
+
+    g_free(xs);
+    g_free(ys);
+    g_free(at);
 }
 
 static void do_scroll(Display *dpy, double dx, double dy) {
@@ -571,6 +627,7 @@ static gpointer worker_main(gpointer data) {
             case MOUSE_JOB_RIGHT_CLICK: do_click(dpy, Button3); break;
             case MOUSE_JOB_DOUBLE_CLICK: do_double_click(dpy); break;
             case MOUSE_JOB_DRAG: do_drag(dpy, job->dx, job->dy); break;
+            case MOUSE_JOB_DRAG_PATH: do_drag_path(dpy, job->text); break;
             case MOUSE_JOB_SCROLL: do_scroll(dpy, job->dx, job->dy); break;
             case MOUSE_JOB_TYPE: do_type(dpy, job->text); break;
             case MOUSE_JOB_KEY_PRESS: failure = do_key_press(dpy, job->text); break;

@@ -31,7 +31,11 @@ func (r *Remote) RightClick() error  { _, err := r.br.RightClick(); return err }
 func (r *Remote) DoubleClick() error { _, err := r.br.DoubleClick(); return err }
 
 func (r *Remote) Drag(dx, dy float64) error { _, err := r.br.Drag(dx, dy); return err }
-func (r *Remote) Scroll(dx, dy int) error   { _, err := r.br.Scroll(dx, dy); return err }
+func (r *Remote) DragPath(path string) error {
+	_, err := r.br.DragPath(path)
+	return err
+}
+func (r *Remote) Scroll(dx, dy int) error { _, err := r.br.Scroll(dx, dy); return err }
 
 func (r *Remote) TypeText(text string) error { return r.br.TypeText(text) }
 func (r *Remote) KeyPress(key string) error  { return r.br.KeyPress(key) }

@@ -209,6 +209,15 @@ func (b *Bridge) Drag(dx, dy float64) (Point, error) {
 	return pointFrom(result), err
 }
 
+// DragPath replays a recorded drag: "x,y,t;x,y,t;…", absolute screenshot
+// pixels and milliseconds since the press. The shell presses at the first
+// point, reaches each later one at its own time and lets go at the last;
+// returns the end position.
+func (b *Bridge) DragPath(path string) (Point, error) {
+	result, err := b.ipc.Call("mouse.dragPath", map[string]any{"path": path})
+	return pointFrom(result), err
+}
+
 // DragTo drags from the current cursor position to an absolute position;
 // returns the end position.
 func (b *Bridge) DragTo(x, y float64) (Point, error) {

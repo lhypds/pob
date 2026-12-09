@@ -51,7 +51,7 @@ class MouseService: ObservableObject {
     /// something nobody asked for and that no screenshot would ever reveal.
     /// Relative moves are what make this necessary: a trackpad drag, or a run
     /// of nudges from a model, adds up in one direction and walks off the edge.
-    private func clamped(_ point: CGPoint) -> CGPoint {
+    func clamped(_ point: CGPoint) -> CGPoint {
         guard contentPixelSize.width > 0, contentPixelSize.height > 0 else { return point }
         // The last pixel is width - 1: a cursor at width would be the first
         // pixel outside the window.
@@ -154,6 +154,46 @@ class MouseService: ObservableObject {
             }
             if let up = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp,
                                 mouseCursorPosition: to, mouseButton: .left)
+            {
+                up.post(tap: .cghidEventTap)
+            }
+        }
+    }
+
+    /// Replays a drag the way it was made. The button goes down at the first
+    /// point and comes up at the last, and each point in between is reached
+    /// `at` that many seconds after the press — so a pause before setting off,
+    /// a slow stretch and a wait over the drop target are all still in it.
+    /// Those are what a drag-and-drop is recognised by; a drag of fixed
+    /// length in a straight line has none of them.
+    ///
+    /// `onStep` is called with the index of each point as it is reached, so
+    /// the overlay cursor can track the real pointer.
+    func performDragPath(_ path: [(point: CGPoint, at: TimeInterval)],
+                         onStep: ((Int) -> Void)? = nil) async
+    {
+        guard let first = path.first, let last = path.last else { return }
+        await passThrough(arrivingAt: first.point) {
+            if let down = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown,
+                                  mouseCursorPosition: first.point, mouseButton: .left)
+            {
+                down.post(tap: .cghidEventTap)
+            }
+            let pressed = Date()
+            for (index, step) in path.enumerated().dropFirst() {
+                // Measured against the press rather than slept step by step,
+                // so the time each sleep overruns by does not add up.
+                let wait = step.at - Date().timeIntervalSince(pressed)
+                if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
+                if let drag = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDragged,
+                                      mouseCursorPosition: step.point, mouseButton: .left)
+                {
+                    drag.post(tap: .cghidEventTap)
+                }
+                onStep?(index)
+            }
+            if let up = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp,
+                                mouseCursorPosition: last.point, mouseButton: .left)
             {
                 up.post(tap: .cghidEventTap)
             }
