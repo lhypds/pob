@@ -385,8 +385,9 @@
           // A quick lift in place: it was a double-tap after all.
           enqueue("mouse=DOUBLE_CLICK(0,0)");
         } else {
-          // A drag (or a deliberate press-and-hold, released as just the
-          // one click). Flush motion still coalesced, so the drop lands
+          // A drag, or a deliberate press-and-hold. Pob plays it back as it
+          // was made: the same path, taking the same time, resting wherever
+          // the finger rested. Flush motion still coalesced, so the drop lands
           // where the finger stopped instead of the last few pixels
           // applying after the button is already up.
           const dx = Math.round(pendingDX);

@@ -135,8 +135,12 @@ curl -X POST --data 'mouse=CLICK(0,0)'       http://192.168.1.40:8033/pb-a703/
 ```
 
 A drag is the same idea with `PRESS` and `RELEASE` around it: press where it
-starts, move to where it ends, release. Pob replays it as one drag, in a
-straight line and at a fixed speed.
+starts, move to where it ends, release. Nothing is pressed until the release
+arrives; Pob then replays the whole of it — every position the cursor was moved
+to in between, each at the time its command arrived, so the replay takes as
+long as the drag did and rests wherever it rested. A press released where it
+went down is a click, unless it was held 300 ms or more: then it is a press
+held that long.
 
 **`drag` sends one whole**, path and timing together:
 

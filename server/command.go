@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Target is the machine the server drives: Pob's virtual cursor and the
@@ -56,18 +57,35 @@ type controller struct {
 
 	mu      sync.Mutex
 	lastSeq string
-	// holding is a button the client thinks is down, from PRESS to RELEASE,
-	// and holdX/holdY is where it went down. Pob cannot hold a button between
-	// calls — the shells post a whole click or a whole drag and hold nothing
-	// in between — so the press is only remembered. The cursor still follows
-	// the finger, so the drop target is visible, and the drag is played out in
-	// one go on release, from where the button went down to where it came up.
-	holding      bool
-	holdX, holdY int
+	// holding is a button the client thinks is down, from PRESS to RELEASE.
+	// Pob cannot hold a button between calls — the shells post a whole click
+	// or a whole drag and hold nothing in between — so the press is only
+	// remembered. The cursor still follows the finger, so the drop target is
+	// visible, and the drag is played out in one go on release.
+	//
+	// What is remembered is the whole of it: heldAt is when the button went
+	// down and held is everywhere the cursor has been since, each point with
+	// the time it got there. Replayed from that, the drag takes as long as it
+	// took to make and stops wherever the finger stopped, for as long as it
+	// stopped — a drag that only knew its two ends would have none of the
+	// waiting in it, and the waiting is what a drop target answers to.
+	holding bool
+	heldAt  time.Time
+	held    []dragPoint
+	now     func() time.Time
 }
 
+// dragPoint is one point of a drag being held: screenshot pixels, and the
+// milliseconds since the button went down.
+type dragPoint struct{ x, y, ms int }
+
+// longPressMillis is how long a press that went nowhere has to last before it
+// is played back as a press of that length rather than as a click. Under it,
+// the two are the same thing to whatever is being pressed.
+const longPressMillis = 300
+
 func newController(target Target, logf func(string, ...any)) *controller {
-	return &controller{target: target, logf: logf}
+	return &controller{target: target, logf: logf, now: time.Now}
 }
 
 // run executes one command body, in the form the pico-hid HTTP API takes:
@@ -164,6 +182,7 @@ func (c *controller) mouse(argument string) {
 	switch action {
 	case "MOVE":
 		c.fail("move", c.target.MoveCursor(float64(x), float64(y)))
+		c.trackHeld()
 
 	case "MOVE_TO":
 		// Absolute, in screenshot pixels. The board has no such action and its
@@ -172,6 +191,7 @@ func (c *controller) mouse(argument string) {
 		// the cursor was. Everything below still works off the cursor's
 		// position, so a MOVE_TO before a CLICK or a PRESS is all it takes.
 		c.fail("move", c.target.MoveCursorTo(float64(x), float64(y)))
+		c.trackHeld()
 
 	case "CLICK":
 		moveFirst()
@@ -197,7 +217,8 @@ func (c *controller) mouse(argument string) {
 			c.fail("press", err)
 			return
 		}
-		c.holding, c.holdX, c.holdY = true, cx, cy
+		c.holding, c.heldAt = true, c.now()
+		c.held = append(c.held[:0], dragPoint{cx, cy, 0})
 
 	case "RELEASE":
 		moveFirst()
@@ -210,21 +231,41 @@ func (c *controller) mouse(argument string) {
 			c.fail("release", err)
 			return
 		}
-		dx, dy := endX-c.holdX, endY-c.holdY
-		if dx == 0 && dy == 0 {
-			// Pressed and released without going anywhere — a press-and-hold,
-			// which on the target is just a click.
+		// The release is a point of its own even when the cursor has not
+		// moved since the last one: its time is how long the finger rested
+		// there before letting go.
+		lifted := min(int(c.now().Sub(c.heldAt).Milliseconds()), maxDragMillis)
+		path := append(c.held, dragPoint{endX, endY, lifted})
+		c.held = c.held[:0]
+
+		moved := false
+		for _, p := range path {
+			if p.x != path[0].x || p.y != path[0].y {
+				moved = true
+				break
+			}
+		}
+		if !moved && lifted < longPressMillis {
+			// Pressed and released without going anywhere, and briefly: a
+			// click.
 			c.fail("click", c.target.Click())
 			return
 		}
-		// Back to where the button went down, then drag to where the finger
-		// left off. The cursor ends where it already was, so the jump back is
-		// only ever a frame long.
-		if err := c.target.MoveCursorTo(float64(c.holdX), float64(c.holdY)); err != nil {
-			c.fail("drag", err)
-			return
+		// Played back from where the button went down, along the way the
+		// cursor went and at the speed it went. A press that stayed put is
+		// the same thing with nowhere to go: held for as long as it was held.
+		var out strings.Builder
+		for i, p := range path {
+			if i > 0 {
+				out.WriteByte(';')
+			}
+			out.WriteString(strconv.Itoa(p.x))
+			out.WriteByte(',')
+			out.WriteString(strconv.Itoa(p.y))
+			out.WriteByte(',')
+			out.WriteString(strconv.Itoa(p.ms))
 		}
-		c.fail("drag", c.target.Drag(float64(dx), float64(dy)))
+		c.fail("drag", c.target.DragPath(out.String()))
 
 	case "SCROLL":
 		// Wheel notches in y, positive scrolling up — the opposite sign to
@@ -234,6 +275,23 @@ func (c *controller) mouse(argument string) {
 	default:
 		c.logf("Server: unknown mouse action %q", action)
 	}
+}
+
+// trackHeld notes where the cursor is now, if a button is held: one more point
+// of the drag that the release will play back.
+func (c *controller) trackHeld() {
+	if !c.holding || len(c.held) >= maxDragPoints-1 {
+		return
+	}
+	ms := int(c.now().Sub(c.heldAt).Milliseconds())
+	if ms > maxDragMillis {
+		return
+	}
+	x, y, err := c.target.CursorPosition()
+	if err != nil {
+		return
+	}
+	c.held = append(c.held, dragPoint{x, y, ms})
 }
 
 // What a recorded drag may be. A pointer reports itself a hundred-odd times a

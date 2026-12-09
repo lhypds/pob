@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestPobKey(t *testing.T) {
@@ -104,8 +105,22 @@ func (f *fakeTarget) record(format string, a ...any) {
 
 func run(t *testing.T, bodies ...string) *fakeTarget {
 	t.Helper()
+	return runEvery(t, 100*time.Millisecond, bodies...)
+}
+
+// runEvery runs the commands against a clock that moves on by step each time
+// it is read, so what a held button remembers of the time is the same on
+// every run.
+func runEvery(t *testing.T, step time.Duration, bodies ...string) *fakeTarget {
+	t.Helper()
 	target := &fakeTarget{}
 	ctl := newController(target, func(string, ...any) {})
+	clock := time.Unix(0, 0)
+	ctl.now = func() time.Time {
+		at := clock
+		clock = clock.Add(step)
+		return at
+	}
 	for _, body := range bodies {
 		ctl.run(body)
 	}
@@ -159,8 +174,9 @@ func TestDragPlaysOutOnRelease(t *testing.T) {
 		"mouse=RELEASE(0,0)",
 	).calls
 	// The cursor follows the finger while the button is notionally down, then
-	// goes back to where it went down so the drag can be played out whole.
-	want := []string{"move 30 10", "move 10 5", "moveTo 0 0", "drag 40 15"}
+	// the drag is played out whole: everywhere it went, each point at the
+	// time it got there, the release included.
+	want := []string{"move 30 10", "move 10 5", "dragPath 0,0,0;30,10,100;40,15,200;40,15,300"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
@@ -173,8 +189,17 @@ func TestPressAndReleaseInPlaceIsAClick(t *testing.T) {
 	}
 }
 
-// The view page works in screenshot pixels, so it says where to go rather than
-// how far — and a drag started that way still plays out whole.
+// Held long enough, a press that went nowhere is played back as a press of
+// that length — which is what a long-press is.
+func TestPressHeldInPlaceIsHeld(t *testing.T) {
+	got := runEvery(t, 700*time.Millisecond, "mouse=PRESS(0,0)", "mouse=RELEASE(0,0)").calls
+	if want := []string{"dragPath 0,0,0;0,0,700"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// Absolute moves say where to go rather than how far — and a drag made of
+// them still plays out whole.
 func TestAbsoluteMoveAndDrag(t *testing.T) {
 	got := run(t,
 		"mouse=MOVE_TO(100,50)",
@@ -182,7 +207,7 @@ func TestAbsoluteMoveAndDrag(t *testing.T) {
 		"mouse=MOVE_TO(140,65)",
 		"mouse=RELEASE(0,0)",
 	).calls
-	want := []string{"moveTo 100 50", "moveTo 140 65", "moveTo 100 50", "drag 40 15"}
+	want := []string{"moveTo 100 50", "moveTo 140 65", "dragPath 100,50,0;140,65,100;140,65,200"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}

@@ -309,6 +309,9 @@
       // A pointer reports itself far more often than a replayed drag needs.
       // Points closer together than this are dropped as they are recorded.
       const DRAG_SAMPLE_MS = 8;
+      // A press that goes nowhere but lasts this long is a long-press, and is
+      // held on the machine for as long as it was held here.
+      const LONG_PRESS_MS = 300;
 
       const stage = document.getElementById("stage");
       const status = document.getElementById("status");
@@ -583,10 +586,15 @@
           const recorded = path;
           path = [];
 
-          if (wasDragging) {
+          // A press held in place is a drag that went nowhere: played back
+          // as a press of the same length, which is what a long-press is.
+          // Under the threshold it is a click, and is sent as one so a second
+          // tap can still make it a double-click.
+          const heldFor = Math.round(e.timeStamp - pressedAt);
+          if (wasDragging || (heldFor >= LONG_PRESS_MS && e.button === 0 && !secondTap)) {
             // The drop: where the button came up, and when — however long the
             // pointer sat there first.
-            recorded.push([point[0], point[1], Math.round(e.timeStamp - pressedAt)]);
+            recorded.push([point[0], point[1], heldFor]);
             Pob.enqueue("drag=" + recorded.map((p) => p.join(",")).join(";"));
             return;
           }

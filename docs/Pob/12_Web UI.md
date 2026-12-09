@@ -89,7 +89,9 @@ as one [`drag`](10_Operation%20API.md) command, with the time each point was
 reached, and Pob plays it back at the speed it was made — the pause before
 setting off and the wait over the drop target included. So a drag shows up on
 the picture after you let go, not while you are making it, and takes as long
-to play as it took to make.
+to play as it took to make. Holding the button down without moving is the same
+thing with nowhere to go: a long-press, held on the machine for as long as it
+was held here.
 
 **Or push the pointer instead.** The pair of buttons at the far left of the
 bottom row turns the picture into a trackpad: the same gesture code the
