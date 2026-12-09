@@ -2,9 +2,13 @@
 # Builds Pob.app bundle: Go core (pob-core) + Swift shell, assembled together.
 # Produces: ./macos/macos_app/Pob.app  (ad-hoc signed, no sandbox)
 #
+# A release build is universal — every binary in the bundle carries both an
+# Apple Silicon and an Intel slice — so the one zip runs on either Mac. A debug
+# build is for the machine it was made on and carries that one alone.
+#
 # Usage:
-#   ./build.sh              # release build
-#   ./build.sh --debug      # debug build
+#   ./build.sh              # release build (universal: arm64 + x86_64)
+#   ./build.sh --debug      # debug build (this Mac's architecture only)
 
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -12,9 +16,10 @@ ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 # ── options ─────────────────────────────────────────────────────────────────
 CONFIG="release"
-SWIFT_CONFIG_FLAG="-c release"
+SWIFT_FLAGS=(-c release --arch arm64 --arch x86_64)
+GO_ARCHS="arm64 amd64"
 for arg in "$@"; do
-  [[ "$arg" == "--debug" ]] && { CONFIG="debug"; SWIFT_CONFIG_FLAG=""; }
+  [[ "$arg" == "--debug" ]] && { CONFIG="debug"; SWIFT_FLAGS=(-c debug); GO_ARCHS="$(go env GOARCH)"; }
 done
 
 VERSION="$(cat "$ROOT_DIR/VERSION" 2>/dev/null || echo '0.0.1')"
@@ -24,7 +29,6 @@ MACOS_DIR="$SCRIPT_DIR"
 OUTPUT_DIR="$MACOS_DIR/macos_app"
 APP_BUNDLE="$OUTPUT_DIR/$APP_NAME.app"
 CONTENTS="$APP_BUNDLE/Contents"
-BINARY_SRC="$MACOS_DIR/.build/$CONFIG/$APP_NAME"
 CORE_BINARY="$ROOT_DIR/core/bin/pob-core"
 CLI_BINARY="$ROOT_DIR/core/bin/pob"
 
@@ -42,14 +46,30 @@ for OLD in "$ROOT_DIR"/Pob-*.zip "$ROOT_DIR"/Pob-*.dmg; do
 done
 
 # ── build core (Go) ──────────────────────────────────────────────────────────
-echo "Building pob-core and pob CLI (Go)…"
-(cd "$ROOT_DIR/core" \
-  && go build -trimpath -ldflags="-s -w" -o bin/pob-core ./cmd/pob-core \
-  && go build -trimpath -ldflags="-s -w -X main.version=$VERSION" -o bin/pob ./cmd/pob)
+# One build per architecture, joined into a single file: Go builds for one
+# target at a time and has no notion of a universal binary, but lipo does.
+echo "Building pob-core and pob CLI (Go: $GO_ARCHS)…"
+CORE_SLICES=()
+CLI_SLICES=()
+for GO_ARCH in $GO_ARCHS; do
+  (cd "$ROOT_DIR/core" \
+    && GOOS=darwin GOARCH="$GO_ARCH" go build -trimpath -ldflags="-s -w" \
+         -o "bin/pob-core-$GO_ARCH" ./cmd/pob-core \
+    && GOOS=darwin GOARCH="$GO_ARCH" go build -trimpath -ldflags="-s -w -X main.version=$VERSION" \
+         -o "bin/pob-$GO_ARCH" ./cmd/pob)
+  CORE_SLICES+=("$ROOT_DIR/core/bin/pob-core-$GO_ARCH")
+  CLI_SLICES+=("$ROOT_DIR/core/bin/pob-$GO_ARCH")
+done
+lipo -create "${CORE_SLICES[@]}" -output "$CORE_BINARY"
+lipo -create "${CLI_SLICES[@]}" -output "$CLI_BINARY"
+rm -f "${CORE_SLICES[@]}" "${CLI_SLICES[@]}"
 
 # ── build shell (Swift) ──────────────────────────────────────────────────────
 echo "Building macOS shell ($CONFIG)…"
-(cd "$MACOS_DIR" && swift build $SWIFT_CONFIG_FLAG)
+(cd "$MACOS_DIR" && swift build "${SWIFT_FLAGS[@]}")
+# Asked for rather than assumed: where the product lands depends on the
+# toolchain and on how many architectures were asked for.
+BINARY_SRC="$(cd "$MACOS_DIR" && swift build "${SWIFT_FLAGS[@]}" --show-bin-path)/$APP_NAME"
 
 # ── assemble bundle ──────────────────────────────────────────────────────────
 echo "Assembling $APP_NAME.app…"
@@ -191,6 +211,7 @@ echo ""
 echo "Done: $APP_BUNDLE"
 echo "  Version : $VERSION"
 echo "  Config  : $CONFIG"
+echo "  Archs   : $(lipo -archs "$CONTENTS/MacOS/$APP_NAME")"
 echo "  Signed  : $IDENTITY"
 echo "  Dist    : $DIST_DIR"
 echo ""

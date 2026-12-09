@@ -96,15 +96,15 @@ if [ "$PLATFORM" = "linux" ]; then
     PLATFORM_LABEL="linux/$ARCH"
     ZIP_SUFFIX="linux-$ARCH"
 else
-    # `uname -m` says x86_64 under Rosetta as well, so it cannot tell an Intel
-    # Mac from a translated shell on Apple Silicon; this sysctl is about the
-    # machine rather than the process, and is absent on Intel.
-    if [ "$(sysctl -n hw.optional.arm64 2>/dev/null || echo 0)" != "1" ]; then
-        echo "❌ The macOS release is built for Apple Silicon — this Mac is Intel."
-        echo "   You can build it from source: https://github.com/$REPO"
-        exit 1
+    # One universal build serves both. `uname -m` says x86_64 under Rosetta as
+    # well, so it cannot tell an Intel Mac from a translated shell on Apple
+    # Silicon; this sysctl is about the machine rather than the process, and is
+    # absent on Intel. It only decides what the messages call this Mac.
+    if [ "$(sysctl -n hw.optional.arm64 2>/dev/null || echo 0)" = "1" ]; then
+        PLATFORM_LABEL="macOS (Apple Silicon)"
+    else
+        PLATFORM_LABEL="macOS (Intel)"
     fi
-    PLATFORM_LABEL="macOS (Apple Silicon)"
     ZIP_SUFFIX="macos"
 fi
 
