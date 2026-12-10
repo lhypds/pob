@@ -211,6 +211,75 @@ func (o *operator) drag(dx, dy float64) error {
 	return o.post("mouse=RELEASE(0,0)")
 }
 
+// dragPath replays a recorded drag — "x,y,t;x,y,t;…", absolute frame pixels
+// and milliseconds since the press. A Pob takes the path as it is, in one
+// command, and plays it out with its own timing; a board is walked along it:
+// pressed at the first point, moved to each later one at its own time, let go
+// at the last.
+func (o *operator) dragPath(path string) error {
+	points, err := parseDragPath(path)
+	if err != nil {
+		return err
+	}
+	if o.absolute {
+		last := points[len(points)-1]
+		o.mu.Lock()
+		o.x, o.y = o.clampLocked(last.x, last.y)
+		o.mu.Unlock()
+		return o.post("drag=" + path)
+	}
+	if err := o.moveTo(points[0].x, points[0].y); err != nil {
+		return err
+	}
+	if err := o.post("mouse=PRESS(0,0)"); err != nil {
+		return err
+	}
+	started := time.Now()
+	for _, p := range points[1:] {
+		if wait := time.Duration(p.ms)*time.Millisecond - time.Since(started); wait > 0 {
+			time.Sleep(wait)
+		}
+		if err := o.moveTo(p.x, p.y); err != nil {
+			_ = o.post("mouse=RELEASE(0,0)")
+			return err
+		}
+	}
+	return o.post("mouse=RELEASE(0,0)")
+}
+
+type dragPoint struct {
+	x, y float64
+	ms   int
+}
+
+// maxDragMillis bounds a point's time the way the Pob server bounds its own,
+// so a path with a nonsense timestamp cannot hold the board for an hour.
+const maxDragMillis = 60000
+
+func parseDragPath(path string) ([]dragPoint, error) {
+	var points []dragPoint
+	for _, part := range strings.Split(strings.TrimSpace(path), ";") {
+		if part == "" {
+			continue
+		}
+		var p dragPoint
+		if _, err := fmt.Sscanf(part, "%f,%f,%d", &p.x, &p.y, &p.ms); err != nil {
+			return nil, fmt.Errorf("bad drag path point %q", part)
+		}
+		if p.ms < 0 {
+			p.ms = 0
+		}
+		if p.ms > maxDragMillis {
+			p.ms = maxDragMillis
+		}
+		points = append(points, p)
+	}
+	if len(points) == 0 {
+		return nil, errors.New("empty drag path")
+	}
+	return points, nil
+}
+
 // scrollPixelsPerNotch is the Pob server's own number, so a pixel scroll here is
 // the notch count there and comes back out as the same pixels.
 const scrollPixelsPerNotch = 40

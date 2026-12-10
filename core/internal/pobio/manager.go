@@ -551,6 +551,14 @@ func (m *Manager) Drag(dx, dy float64) (bridge.Point, error) {
 	return m.pos(op, op.drag(dx, dy))
 }
 
+func (m *Manager) DragPath(path string) (bridge.Point, error) {
+	op, err := m.needOp()
+	if err != nil {
+		return bridge.Point{}, err
+	}
+	return m.pos(op, op.dragPath(path))
+}
+
 func (m *Manager) Scroll(dx, dy int) (bridge.Point, error) {
 	op, err := m.needOp()
 	if err != nil {

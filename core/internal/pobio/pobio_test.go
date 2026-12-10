@@ -261,13 +261,43 @@ func TestOperatorAgainstAPob(t *testing.T) {
 	_ = op.moveTo(640, 400)
 	_ = op.drag(10, 5)
 	_ = op.reset()
+	// A recorded drag goes through whole; the cursor ends where it ends.
+	if err := op.dragPath("100,100,0;130,110,20;160,120,40"); err != nil {
+		t.Fatal(err)
+	}
 	want := []string{
 		"mouse=MOVE_TO(640,400)",
 		"mouse=PRESS(0,0)", "mouse=MOVE_TO(650,405)", "mouse=RELEASE(0,0)",
 		"mouse=MOVE_TO(20,20)",
+		"drag=100,100,0;130,110,20;160,120,40",
 	}
 	if !reflect.DeepEqual(got.all(), want) {
 		t.Errorf("pob saw %q, want %q", got.all(), want)
+	}
+	if x, y := op.position(); x != 160 || y != 120 {
+		t.Errorf("cursor at (%d, %d) after the path, want (160, 120)", x, y)
+	}
+}
+
+// A board is walked along a recorded drag: press, each point in turn, let go.
+func TestOperatorDragPathOnABoard(t *testing.T) {
+	var got received
+	srv := httptest.NewServer(http.HandlerFunc(got.handler))
+	defer srv.Close()
+	op := newOperator(srv.URL, false, "gui", 1)
+	op.setBounds(1920, 1080)
+	op.mu.Lock()
+	op.x, op.y = 100, 100
+	op.mu.Unlock()
+	if err := op.dragPath("100,100,0;130,110,10;160,120,20"); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"mouse=PRESS(0,0)", "mouse=MOVE(30,10)", "mouse=MOVE(30,10)", "mouse=RELEASE(0,0)"}
+	if !reflect.DeepEqual(got.all(), want) {
+		t.Errorf("board saw %q, want %q", got.all(), want)
+	}
+	if _, err := parseDragPath("nonsense"); err == nil {
+		t.Error("a bad path parsed")
 	}
 }
 

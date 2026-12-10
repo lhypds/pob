@@ -39,6 +39,7 @@ type IO interface {
 	RightClick() (Point, error)
 	DoubleClick() (Point, error)
 	Drag(dx, dy float64) (Point, error)
+	DragPath(path string) (Point, error)
 	Scroll(dx, dy int) (Point, error)
 	TypeText(text string) error
 	KeyPress(key string) error
@@ -283,6 +284,9 @@ func (b *Bridge) Drag(dx, dy float64) (Point, error) {
 // point, reaches each later one at its own time and lets go at the last;
 // returns the end position.
 func (b *Bridge) DragPath(path string) (Point, error) {
+	if io := b.remote(); io != nil {
+		return io.DragPath(path)
+	}
 	result, err := b.ipc.Call("mouse.dragPath", map[string]any{"path": path})
 	return pointFrom(result), err
 }
