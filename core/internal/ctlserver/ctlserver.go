@@ -29,6 +29,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -42,6 +43,7 @@ import (
 	"pob/core/internal/bridge"
 	"pob/core/internal/config"
 	"pob/core/internal/mcpserver"
+	"pob/core/internal/pobio"
 	"pob/core/internal/psl"
 	"pob/core/internal/storage"
 	"pob/server"
@@ -55,6 +57,7 @@ type Server struct {
 	pob    *server.Server
 	br     *bridge.Bridge
 	psl    psl.Compiler
+	io     *pobio.Manager
 
 	server *http.Server
 	port   int
@@ -93,6 +96,7 @@ func (s *Server) Start() error {
 	mux.HandleFunc("/record", s.handleRecord)
 	mux.HandleFunc("/stream", s.handleStream)
 	mux.HandleFunc("/tool", s.handleTool)
+	mux.HandleFunc("/io", s.handleIO)
 
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -210,7 +214,7 @@ func (s *Server) pobServerInfo() map[string]any {
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{
+	status := map[string]any{
 		"instance":  s.store.InstanceID(),
 		"pid":       os.Getpid(),
 		"root":      s.cfg.Root,
@@ -221,7 +225,43 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"mcp":       s.mcpInfo(),
 		"server":    s.pobServerInfo(),
 		"stream":    s.streamInfo(),
-	})
+	}
+	if s.io != nil {
+		status["io"] = s.io.State()
+	}
+	writeJSON(w, http.StatusOK, status)
+}
+
+// SetIO hands the control server the instance's IO, for `pob io`.
+func (s *Server) SetIO(io *pobio.Manager) { s.io = io }
+
+// handleIO is `pob io`: GET says where the frame comes from and the clicks go,
+// POST sets it — the whole config as JSON, the way the IO page sends it, or
+// the short forms the CLI types: {"mode": "local"}, or {"mode": "pob", "pob":
+// {"url": …}}. The answer is the state afterwards.
+func (s *Server) handleIO(w http.ResponseWriter, r *http.Request) {
+	if s.io == nil {
+		writeError(w, http.StatusServiceUnavailable, "this instance has no IO")
+		return
+	}
+	if r.Method == http.MethodGet {
+		writeJSON(w, http.StatusOK, map[string]any{"config": s.io.Config(), "state": s.io.State()})
+		return
+	}
+	if !requirePost(w, r) {
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, 64<<10))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "cannot read the body")
+		return
+	}
+	if err := s.io.SetJSON(body); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	applog.Logf("CtlServer: IO set to %s", s.io.State().Mode)
+	writeJSON(w, http.StatusOK, map[string]any{"config": s.io.Config(), "state": s.io.State()})
 }
 
 // streamInfo is the live video stream: whether it is up, and the addresses a

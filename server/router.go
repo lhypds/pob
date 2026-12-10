@@ -26,7 +26,11 @@ import (
 // known are the paths under the instance root, and also the only leading path
 // elements that are not an instance id — which is what lets /control be read
 // as this machine's control page rather than as a machine that isn't here.
-var known = map[string]bool{"control": true, "view": true, "status": true, "pob.js": true, streamPath: true}
+var known = map[string]bool{"control": true, "view": true, "menu": true, "io": true, "status": true, "pob.js": true, streamPath: true}
+
+// nested are the two of them with paths of their own underneath: the menu's
+// buttons and the IO page's config and pictures.
+var nested = map[string]bool{"menu": true, "io": true}
 
 func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 	head, rest := splitHead(r.URL.Path)
@@ -37,12 +41,16 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no instance "+head+" here", http.StatusNotFound)
 		return
 	}
-	if (head != "" && !known[head]) || (rest != "" && rest != "/") {
+	if (head != "" && !known[head]) || (rest != "" && rest != "/" && !nested[head]) {
 		http.NotFound(w, r)
 		return
 	}
 
 	switch {
+	case head == "menu":
+		s.serveMenu(w, r, rest)
+	case head == "io":
+		s.serveIO(w, r, rest)
 	case head == "control":
 		serveAsset(w, r, "text/html; charset=utf-8", controlPage)
 	case head == "view":
@@ -142,6 +150,15 @@ func (s *Server) serveFrame(w http.ResponseWriter, r *http.Request) {
 		quality = defaultQuality
 	}
 
+	// A frame asked for by another instance's IO, which is reading this
+	// machine as its own: fine, unless this machine's own frame is in turn
+	// read from a remote, in which case the two are looking at each other —
+	// a Pob pointed at a Pob pointed back — and the second hop is where to
+	// say so rather than fetch in a circle.
+	if r.Header.Get("X-Pob-IO") != "" && s.frameIsRemote() {
+		http.Error(w, "this instance's frame is itself a remote one — two Pobs pointed at each other", http.StatusLoopDetected)
+		return
+	}
 	// No touch() here on purpose: watching is not driving. Counting it would
 	// keep the virtual cursor pinned on screen for as long as a tab is left
 	// open — and at a watchable frame rate, permanently.

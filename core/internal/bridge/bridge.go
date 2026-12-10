@@ -19,6 +19,48 @@ type Bridge struct {
 	// driving holds the remote-control sources currently active, so the
 	// virtual cursor is hidden only once the last of them has finished.
 	driving map[string]bool
+
+	ioMu sync.RWMutex
+	io   IO
+}
+
+// IO is where perception and operation go instead of the shell while a remote
+// is in place — another Pob, or a camera and a board (see internal/pobio). The
+// bridge asks it first on every call, so a macro replay, an MCP client and the
+// Pob server all drive the remote without knowing there is one.
+type IO interface {
+	Active() bool
+	CaptureShot(opts ShotOptions) (Shot, error)
+	CursorPosition() (Point, error)
+	ResetCursor() (Point, error)
+	MoveCursor(dx, dy float64) (Point, error)
+	MoveCursorTo(x, y float64) (Point, error)
+	Click() (Point, error)
+	RightClick() (Point, error)
+	DoubleClick() (Point, error)
+	Drag(dx, dy float64) (Point, error)
+	Scroll(dx, dy int) (Point, error)
+	TypeText(text string) error
+	KeyPress(key string) error
+}
+
+// SetIO installs the remote. Nil, or one that is not Active, leaves every call
+// going to the shell as it always has.
+func (b *Bridge) SetIO(io IO) {
+	b.ioMu.Lock()
+	b.io = io
+	b.ioMu.Unlock()
+}
+
+// remote is the IO to use for this call, or nil for the shell.
+func (b *Bridge) remote() IO {
+	b.ioMu.RLock()
+	io := b.io
+	b.ioMu.RUnlock()
+	if io != nil && io.Active() {
+		return io
+	}
+	return nil
 }
 
 type Point struct {
@@ -108,6 +150,9 @@ func (b *Bridge) CaptureScreenshot(withCursor bool, crop *CropRect) ([]byte, err
 
 // CaptureShot captures the Pob window content area to order.
 func (b *Bridge) CaptureShot(opts ShotOptions) (Shot, error) {
+	if io := b.remote(); io != nil {
+		return io.CaptureShot(opts)
+	}
 	format := opts.Format
 	if format == "" {
 		format = "png"
@@ -162,11 +207,17 @@ func intFrom(result map[string]any, key string) int {
 }
 
 func (b *Bridge) ResetCursor() (Point, error) {
+	if io := b.remote(); io != nil {
+		return io.ResetCursor()
+	}
 	result, err := b.ipc.Call("cursor.reset", nil)
 	return pointFrom(result), err
 }
 
 func (b *Bridge) MoveCursor(dx, dy float64) (Point, error) {
+	if io := b.remote(); io != nil {
+		return io.MoveCursor(dx, dy)
+	}
 	result, err := b.ipc.Call("cursor.move", map[string]any{"dx": dx, "dy": dy})
 	return pointFrom(result), err
 }
@@ -175,12 +226,18 @@ func (b *Bridge) MoveCursor(dx, dy float64) (Point, error) {
 // separate query for it, so this is a zero-delta move — every platform treats
 // cursor.move as position += delta and answers with the result.
 func (b *Bridge) CursorPosition() (Point, error) {
+	if io := b.remote(); io != nil {
+		return io.CursorPosition()
+	}
 	return b.MoveCursor(0, 0)
 }
 
 // MoveCursorTo moves the virtual cursor to an absolute screenshot-pixel
 // position, translating it into the relative move the shell expects.
 func (b *Bridge) MoveCursorTo(x, y float64) (Point, error) {
+	if io := b.remote(); io != nil {
+		return io.MoveCursorTo(x, y)
+	}
 	cur, err := b.CursorPosition()
 	if err != nil {
 		return Point{}, err
@@ -189,22 +246,34 @@ func (b *Bridge) MoveCursorTo(x, y float64) (Point, error) {
 }
 
 func (b *Bridge) Click() (Point, error) {
+	if io := b.remote(); io != nil {
+		return io.Click()
+	}
 	result, err := b.ipc.Call("mouse.click", nil)
 	return pointFrom(result), err
 }
 
 func (b *Bridge) RightClick() (Point, error) {
+	if io := b.remote(); io != nil {
+		return io.RightClick()
+	}
 	result, err := b.ipc.Call("mouse.rightClick", nil)
 	return pointFrom(result), err
 }
 
 func (b *Bridge) DoubleClick() (Point, error) {
+	if io := b.remote(); io != nil {
+		return io.DoubleClick()
+	}
 	result, err := b.ipc.Call("mouse.doubleClick", nil)
 	return pointFrom(result), err
 }
 
 // Drag drags from the current cursor position by (dx, dy); returns the end position.
 func (b *Bridge) Drag(dx, dy float64) (Point, error) {
+	if io := b.remote(); io != nil {
+		return io.Drag(dx, dy)
+	}
 	result, err := b.ipc.Call("mouse.drag", map[string]any{"dx": dx, "dy": dy})
 	return pointFrom(result), err
 }
@@ -229,16 +298,25 @@ func (b *Bridge) DragTo(x, y float64) (Point, error) {
 }
 
 func (b *Bridge) Scroll(dx, dy int) (Point, error) {
+	if io := b.remote(); io != nil {
+		return io.Scroll(dx, dy)
+	}
 	result, err := b.ipc.Call("mouse.scroll", map[string]any{"dx": dx, "dy": dy})
 	return pointFrom(result), err
 }
 
 func (b *Bridge) TypeText(text string) error {
+	if io := b.remote(); io != nil {
+		return io.TypeText(text)
+	}
 	_, err := b.ipc.Call("keyboard.type", map[string]any{"text": text})
 	return err
 }
 
 func (b *Bridge) KeyPress(key string) error {
+	if io := b.remote(); io != nil {
+		return io.KeyPress(key)
+	}
 	_, err := b.ipc.Call("keyboard.keyPress", map[string]any{"key": key})
 	return err
 }
@@ -282,6 +360,9 @@ type Launched struct {
 // shell is told the margin along with the name, the way it is told everything
 // else about a request. See config.DefaultLaunchGap for what it is for.
 func (b *Bridge) LaunchApp(target string, gap int) (Launched, error) {
+	if b.remote() != nil {
+		return Launched{}, fmt.Errorf("launch() opens an application on this machine, and the frame is a remote one — set IO back to local first")
+	}
 	result, err := b.ipc.Call("app.launch", map[string]any{"target": target, "gap": gap})
 	if err != nil {
 		return Launched{}, err
@@ -336,6 +417,68 @@ func (b *Bridge) SetClickThrough(enabled bool) error {
 func (b *Bridge) SetRecording(recording bool) error {
 	_, err := b.ipc.Call("ui.record", map[string]any{"recording": recording})
 	return err
+}
+
+// SetFullscreen takes the window to the whole display and back — the toolbar's
+// Fullscreen button and the corner dot, pressed from the menu page.
+func (b *Bridge) SetFullscreen(on bool) error {
+	_, err := b.ipc.Call("ui.fullscreen", map[string]any{"on": on})
+	return err
+}
+
+// SetMenuHidden takes the toolbar off the window and puts it back — Hide Menu
+// and the dot.
+func (b *Bridge) SetMenuHidden(hidden bool) error {
+	_, err := b.ipc.Call("ui.menuHidden", map[string]any{"hidden": hidden})
+	return err
+}
+
+// SetTargeting and SetCropping switch the two helper modes the toolbar has:
+// hovering to read a position, dragging to read a region.
+func (b *Bridge) SetTargeting(on bool) error {
+	_, err := b.ipc.Call("ui.target", map[string]any{"on": on})
+	return err
+}
+
+func (b *Bridge) SetCropping(on bool) error {
+	_, err := b.ipc.Call("ui.crop", map[string]any{"on": on})
+	return err
+}
+
+// OpenUI presses one of the toolbar's file buttons: what is "settings",
+// "instance", "logs", "log", "applog" or "macro", and the shell opens that in
+// the editor settings.json names, on this machine's screen.
+func (b *Bridge) OpenUI(what string) error {
+	_, err := b.ipc.Call("ui.open", map[string]any{"what": what})
+	return err
+}
+
+// OpenURL asks the shell to open an address in the machine's browser — the
+// toolbar's IO button, which is a web page.
+func (b *Bridge) OpenURL(url string) error {
+	_, err := b.ipc.Call("ui.openURL", map[string]any{"url": url})
+	return err
+}
+
+// NotifyIOState tells the shell what the instance's IO is doing: the mode, the
+// size of the remote frame, what it is connected to. The shell shows the frame
+// instead of the desktop while the mode is not local.
+func (b *Bridge) NotifyIOState(state map[string]any) {
+	b.ipc.Notify("io.state", state)
+}
+
+// NotifyIOFrame hands the shell one remote frame to draw, as a JPEG. On the
+// JSON-RPC line, base64, because this direction has no frame channel and the
+// window's rate is modest — ten pictures a second of a few tens of kilobytes,
+// which is nothing to the pipe and little to the parser.
+func (b *Bridge) NotifyIOFrame(jpeg []byte, width, height, sourceWidth, sourceHeight int) {
+	b.ipc.Notify("io.frame", map[string]any{
+		"image":        base64.StdEncoding.EncodeToString(jpeg),
+		"width":        width,
+		"height":       height,
+		"sourceWidth":  sourceWidth,
+		"sourceHeight": sourceHeight,
+	})
 }
 
 // ShowAlert puts a message in front of the user and returns without waiting for

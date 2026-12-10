@@ -224,6 +224,13 @@ Commands:
   type <text>        Type text at the keyboard focus
   key <key>…         Press keys in turn: return, escape, cmd+v, ctrl+shift+t
   cursor             Where the cursor is, in the view's pixels
+  io                 Where the frame comes from and the clicks go: the window
+                     (local), another Pob, or a camera and a pico-hid board
+                     (hardware) — the toolbar's IO button. Prints the state
+  io local           Back to the window
+  io pob <url>       Another Pob's view and control, by its instance address
+  io open            Open the IO page in the browser, where the camera half is
+                     set up and calibrated
   mcp status         Show MCP server info (URL, tools, client config)
   mcp start [port]   Register the MCP server in the user settings of installed
                      agent CLIs (claude, gemini) and print its info. The server
@@ -435,6 +442,12 @@ func main() {
 		}
 		streaming := onOffWord(args[1:], "stream", "start", "stop")
 		cmdStream(runningInstance(root), streaming)
+
+	// Where the frame comes from and the clicks go — the toolbar's IO button.
+	// The camera half is set up on the IO page, which needs a picture; what the
+	// terminal can say is local, or another Pob by its address.
+	case "io":
+		cmdIO(runningInstance(root), args[1:])
 
 	// Not runningInstance: cmdKill decides for itself what a stopped Pob
 	// means, and an already-stopped one is an answer rather than an error.

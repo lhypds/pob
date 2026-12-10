@@ -56,6 +56,7 @@ var defaults = map[string]any{
 	"server":              true,
 	"server_port":         server.DefaultPort,
 	"webui_view_fps":      server.DefaultViewFPS,
+	"io_fps":              DefaultIOFPS,
 	"stream_fps":          server.DefaultStreamFPS,
 	"stream_width":        server.DefaultStreamWidth,
 	"stream_crf":          server.DefaultStreamCRF,
@@ -482,6 +483,23 @@ func (c *Config) BaseServerPort() int {
 // wants it decided by whoever last opened the page on a phone.
 func (c *Config) ViewFPS() float64 {
 	return c.floatVal("webui_view_fps", server.DefaultViewFPS, server.MinViewFPS, server.MaxViewFPS)
+}
+
+// DefaultIOFPS is how often the window redraws a remote frame — another Pob's
+// view, or the straightened camera picture — when IO is not local, and the
+// range it can be set in. Ten a second is a picture that follows a pointer;
+// the cost of more lands on the other machine for a Pob source, which captures
+// its screen for every frame, and on this one for a camera, which straightens
+// every frame it shows.
+const (
+	DefaultIOFPS = 10.0
+	MinIOFPS     = 0.5
+	MaxIOFPS     = 30.0
+)
+
+// IOFPS is the rate the window shows a remote frame at. See DefaultIOFPS.
+func (c *Config) IOFPS() float64 {
+	return c.floatVal("io_fps", DefaultIOFPS, MinIOFPS, MaxIOFPS)
 }
 
 // StreamConfig is how the toolbar's Stream button makes its video: the frame

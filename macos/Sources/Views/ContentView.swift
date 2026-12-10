@@ -72,9 +72,32 @@ struct InstanceContentView: View {
     @State private var toastToken = 0
     @Environment(\.controlActiveState) private var controlActiveState
 
+    /// Whether the window is showing a remote frame rather than the desktop
+    /// behind it — IO set to another Pob or to a camera. See IOFrameView.
+    private var isRemote: Bool { bridge.ioMode != "local" }
+
     var body: some View {
         ZStack {
-            Self.overlayShade
+            if isRemote {
+                // The remote frame is the content: opaque, over black, with the
+                // remote's cursor already drawn into it by the core. Clicks on
+                // it go to the remote, so click-through is off while it shows.
+                IOFrameView(
+                    image: bridge.ioFrame,
+                    sourceSize: bridge.ioFrameSource,
+                    onWidth: { width in bridge.watchIO(on: true, maxWidth: width) },
+                    onInput: { params in bridge.sendIOInput(params) }
+                )
+                if bridge.ioFrame == nil {
+                    Text(bridge.ioError.isEmpty ? "Waiting for \(bridge.ioLabel.isEmpty ? "the remote" : bridge.ioLabel)…" : bridge.ioError)
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundColor(.white.opacity(0.8))
+                        .padding(12)
+                        .allowsHitTesting(false)
+                }
+            } else {
+                Self.overlayShade
+            }
 
             if isTargeting {
                 MouseTrackingOverlay(
@@ -122,19 +145,23 @@ struct InstanceContentView: View {
             // corner: it is what every screenshot shows and what all the clicks
             // are aimed with, so where it sits is worth seeing before anything
             // starts driving it.
-            let scale = NSScreen.main?.backingScaleFactor ?? 2.0
-            let cursorImg = NSCursor.arrow.image
-            let hot = NSCursor.arrow.hotSpot
-            let viewX = animatedCursorPos.x / scale
-            let viewY = animatedCursorPos.y / scale
-            Image(nsImage: cursorImg)
-                .resizable()
-                .frame(width: cursorImg.size.width, height: cursorImg.size.height)
-                .position(
-                    x: viewX + cursorImg.size.width / 2 - hot.x,
-                    y: viewY + cursorImg.size.height / 2 - hot.y
-                )
-                .allowsHitTesting(false)
+            // Not over a remote frame: that picture carries the remote's own
+            // cursor, drawn where the core moved it.
+            if !isRemote {
+                let scale = NSScreen.main?.backingScaleFactor ?? 2.0
+                let cursorImg = NSCursor.arrow.image
+                let hot = NSCursor.arrow.hotSpot
+                let viewX = animatedCursorPos.x / scale
+                let viewY = animatedCursorPos.y / scale
+                Image(nsImage: cursorImg)
+                    .resizable()
+                    .frame(width: cursorImg.size.width, height: cursorImg.size.height)
+                    .position(
+                        x: viewX + cursorImg.size.width / 2 - hot.x,
+                        y: viewY + cursorImg.size.height / 2 - hot.y
+                    )
+                    .allowsHitTesting(false)
+            }
 
             // The way back from a hidden menu, and out of fullscreen. Everything
             // else Pob draws on the screen has gone — toolbar, titlebar, window
@@ -199,8 +226,36 @@ struct InstanceContentView: View {
             NSPasteboard.general.setString(url, forType: .string)
             showToast("Streaming — copied \(url)")
         }
-        .onAppear { refreshHasMacro() }
+        .onAppear {
+            refreshHasMacro()
+            // The first io.state may have gone out before this view was
+            // listening; ask for it again.
+            bridge.queryIO()
+        }
         .onReceive(macroPoll) { _ in refreshHasMacro() }
+        .onChange(of: bridge.ioMode) { mode in
+            let remote = mode != "local"
+            // Frames only while there is something to draw them on; the view
+            // asks again with its width once it is laid out.
+            if !remote { bridge.watchIO(on: false, maxWidth: 0) }
+            // The user's own actions are recorded by the core while they are
+            // aimed at a remote — it carries them out — so the local recorder,
+            // which watches the real mouse over this window, stands down.
+            if isRecording, !bridge.isExecuting {
+                if remote { instance.recorder.stop() } else { instance.recorder.start() }
+            }
+            updateClickThrough()
+            reportUIState()
+        }
+        // The toolbar's state, for the menu page: said whenever a toggle moves.
+        .onChange(of: isLocked) { _ in reportUIState() }
+        .onChange(of: isClickThrough) { _ in reportUIState() }
+        .onChange(of: isFullscreen) { _ in reportUIState() }
+        .onChange(of: isMenuHidden) { _ in reportUIState() }
+        .onChange(of: isTargeting) { _ in reportUIState() }
+        .onChange(of: isCropping) { _ in reportUIState() }
+        .onChange(of: isRecording) { _ in reportUIState() }
+        .onChange(of: hasMacro) { _ in reportUIState() }
         .onChange(of: bridge.flashTick) { _ in
             flashScreenshot()
         }
@@ -251,6 +306,7 @@ struct InstanceContentView: View {
             isClickThrough = AppOptions.fullscreen || instance.settings.getClickThrough()
             updateClickThrough()
             updateWindowLock()
+            reportUIState()
         }
         .toolbar { toolbarContent }
         .onTapGesture {
@@ -539,6 +595,15 @@ struct InstanceContentView: View {
                 ?? "Stream — live video of the frame, for VLC")
         }
         ToolbarItem(placement: .automatic) {
+            Button(action: { bridge.openIO() }) {
+                Image(systemName: "arrow.left.arrow.right")
+                    .foregroundStyle(isRemote ? Color.accentColor : (controlActiveState == .inactive ? Color.secondary : Color.primary))
+            }
+            .help(isRemote
+                ? "IO — \(bridge.ioMode): \(bridge.ioLabel) (click to change)"
+                : "IO — where the frame comes from and the clicks go: this window, another Pob, or a camera and a pico-hid board")
+        }
+        ToolbarItem(placement: .automatic) {
             Button(action: { isClickThrough.toggle() }) {
                 Image(systemName: isClickThrough ? "hand.raised" : "hand.raised.slash")
                     .foregroundStyle(controlActiveState == .inactive ? Color.secondary : Color.primary)
@@ -604,7 +669,35 @@ struct InstanceContentView: View {
             } else if isRecording {
                 stopRecording()
             }
+        case .fullscreen:
+            isFullscreen = command.on
+        case .menuHidden:
+            isMenuHidden = command.on
+        case .target:
+            isTargeting = command.on
+            if isTargeting { isCropping = false; cropStart = nil; cropCurrent = nil } else { mousePosition = nil }
+            updateClickThrough()
+        case .crop:
+            isCropping = command.on
+            if isCropping { isTargeting = false; mousePosition = nil } else { cropStart = nil; cropCurrent = nil }
+            updateClickThrough()
         }
+    }
+
+    /// Tells the core what the toolbar's toggles are, for /status and the menu
+    /// page — the keys the page reads.
+    private func reportUIState() {
+        bridge.reportUIState([
+            "locked": isLocked,
+            "click_through": isClickThrough,
+            "fullscreen": isFullscreen,
+            "menu_hidden": isMenuHidden,
+            "targeting": isTargeting,
+            "cropping": isCropping,
+            "recording": isRecording,
+            "has_macro": hasMacro,
+            "io": bridge.ioMode,
+        ])
     }
 
     private func refreshHasMacro() {
@@ -627,8 +720,10 @@ struct InstanceContentView: View {
         bridge.recordingChanged(true)
         lockWindow()
         // Outside a session, capture the user's own actions; enable
-        // click-through so those actions reach the app below.
-        if !bridge.isExecuting {
+        // click-through so those actions reach the app below. Over a remote
+        // frame the actions are clicks on the picture, which the core carries
+        // out and records itself — see IOFrameView.
+        if !bridge.isExecuting, !isRemote {
             instance.recorder.start()
             isClickThrough = true
         }
@@ -701,7 +796,9 @@ struct InstanceContentView: View {
     }
 
     private func updateClickThrough() {
-        instance.setClickThrough(isClickThrough && !bridge.isExecuting && !isTargeting && !isCropping)
+        // Never over a remote frame: the window is a picture to click on then,
+        // and there is nothing of the remote's behind it to pass a click to.
+        instance.setClickThrough(isClickThrough && !bridge.isExecuting && !isTargeting && !isCropping && !isRemote)
     }
 }
 

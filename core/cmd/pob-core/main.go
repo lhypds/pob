@@ -26,6 +26,7 @@ import (
 	"pob/core/internal/ctlserver"
 	"pob/core/internal/ipc"
 	"pob/core/internal/mcpserver"
+	"pob/core/internal/pobio"
 	"pob/core/internal/psl"
 	"pob/core/internal/storage"
 	"pob/server"
@@ -102,6 +103,29 @@ func main() {
 		runner.TakeScreenshot()
 	})
 
+	// The toolbar's state, as the shell reports it whenever a button changes:
+	// what /status shows as "ui" and what the menu page's toggles flip from.
+	ui := &uiState{state: map[string]any{}}
+	client.Handle("ui.state", func(params map[string]any) {
+		ui.set(params)
+	})
+
+	// Where the frame comes from and the clicks go (internal/pobio): the
+	// window by default, another Pob or a camera and a board when io.json says
+	// so. Installed on the bridge before anything captures or clicks, so the
+	// first frame already comes from the right place.
+	io := pobio.New(cfg.InstanceDir(), applog.Logf)
+	io.FFmpeg = func() (string, error) { return server.FindFFmpeg(cfg.StreamConfig().FFmpeg) }
+	io.HideConsole = server.HideConsole
+	io.OnState = func(st pobio.State) { br.NotifyIOState(stateMap(st)) }
+	br.SetIO(io)
+	shellIO := &ioShell{br: br, cfg: cfg, io: io, rec: macroRecorder{runner: runner, cfg: cfg}, maxWidth: 1600, quality: 70}
+	client.Handle("io.watch", shellIO.watch)
+	client.Handle("io.input", shellIO.input)
+	// Asked for again by a shell that has just come up, since the first
+	// io.state can go out before it is listening.
+	client.Handle("io.query", func(map[string]any) { br.NotifyIOState(stateMap(io.State())) })
+
 	// Several instances can run on one machine, and each needs ports of its
 	// own: the first takes mcp_port and server_port (8032 and 8033), the second
 	// the pair two above (8034 and 8035), and so on. The slot is picked once,
@@ -146,8 +170,16 @@ func main() {
 			// is read from another machine as often as from this one, and the
 			// address that machine needs is the address it has to be told.
 			MCP: mcp.URLs(),
+			UI:  ui.get(),
+			IO:  stateMap(io.State()),
 		}
 	})
+	// The IO page edits io.json through the server, and the menu page presses
+	// the toolbar through it — see server/io.go and server/menu.go.
+	srv.SetIO(ioControl{m: io})
+	// Its own addresses, so a source pointed back at this instance is refused
+	// rather than becoming a frame of a frame.
+	io.SelfURLs = srv.URLs
 	if cfg.ServerEnabled() {
 		if err := srv.Start(cfg.ServerPort()); err != nil {
 			applog.Errorf("Server: not started: %v", err)
@@ -156,6 +188,15 @@ func main() {
 	// Told once, here: the server is started with the instance and runs for as
 	// long as it does, so this address is the address until the app is quit.
 	br.NotifyServerState(srv.Running(), srv.URL())
+	// After the server, so a saved io.json pointing at this server's own
+	// address is refused the way a new one would be.
+	if saved := io.Config(); saved.Mode != pobio.ModeLocal {
+		if err := io.Set(saved); err != nil {
+			applog.Errorf("IO: %s not started: %v", saved.Mode, err)
+		}
+	} else {
+		io.Start()
+	}
 
 	// The live video stream (server/stream.go): off until the toolbar's Stream
 	// button — or `pob stream start` — turns it on. The shell's button follows
@@ -185,10 +226,25 @@ func main() {
 	client.Handle("stream.toggle", func(params map[string]any) {
 		toggleStream(!srv.Streaming())
 	})
+	srv.SetMenu(&menu{ui: ui, br: br, runner: runner, srv: srv, io: io, stream: toggleStream})
+
+	// The toolbar's IO button opens the IO page in the browser; the shell asks
+	// here for the address, since the server knows it and the shell does not.
+	client.Handle("io.open", func(map[string]any) {
+		url := srv.URL()
+		if url == "" {
+			br.ShowAlert("IO needs the Pob server", `The IO page is served by the Pob server, which is off — set "server": true in settings.json.`)
+			return
+		}
+		if err := br.OpenURL(url + "/io"); err != nil {
+			applog.Errorf("IO: cannot open the page: %v", err)
+		}
+	})
 
 	// The control server lets the `pob` CLI drive this instance; it always
 	// runs, on an ephemeral port advertised in <instance>/instance.json.
 	ctl := ctlserver.New(cfg, store, runner, mcp, srv, br, compiler)
+	ctl.SetIO(io)
 	_ = ctl.Start()
 
 	applog.Eventf("pob-core started (instance %s)", store.InstanceID())
@@ -208,6 +264,7 @@ func main() {
 			applog.Eventf("pob-core stopping (instance %s, %s)", store.InstanceID(), reason)
 			ctl.Stop()
 			srv.Stop()
+			io.Close()
 			store.WriteInstanceEnd()
 			store.LogInstancef("INSTANCE STOP", "id=%s pid=%d reason=%q", store.InstanceID(), os.Getpid(), reason)
 		})

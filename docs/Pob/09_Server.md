@@ -68,7 +68,7 @@ curl -o now.png                         http://192.168.1.40:8033/pb-a703/
   what makes a watchable frame rate possible. See
   [Operation API](10_Operation%20API.md#asking-for-a-cheaper-frame).
 
-Three pages sit around it, all part of the [Web UI](12_Web%20UI.md):
+Five pages sit around it, all part of the [Web UI](12_Web%20UI.md):
 
 - **`/`** — the index. What is running here — instance, root, psl, session,
   MCP, server — and the machine's own address to go on with. The bare root is
@@ -78,18 +78,30 @@ Three pages sit around it, all part of the [Web UI](12_Web%20UI.md):
   browser on the network: text field, keyboard mirror, trackpad.
 - **`/pb-a703/view`** — the frame above, refetched at a rate you can set, with
   a text field under it. Clicking on the picture clicks on the machine.
+- **`/pb-a703/menu`** — the toolbar, every button of it, as a page. A `POST`
+  to `/pb-a703/menu/<action>` presses one — `lock`, `record`, `execute`,
+  `screenshot`, `fullscreen`, … — and answers with the toolbar's state.
+- **`/pb-a703/io`** — where the frame comes from and the clicks go: this
+  window, another Pob, or a camera and a pico-hid board, with the camera's
+  calibration — see [IO](18_IO.md). `/pb-a703/io/config` is the setting as
+  JSON, read with a `GET` and written with a `POST`.
 
 `/pb-a703/live.ts` is the live video stream — MPEG-TS for VLC and other
 players — while the toolbar's [Stream](17_Stream.md) button has it on, and a
 503 while it is off.
 
 `/status` answers with the index page's own facts as JSON, for anything that
-would rather read them than look at them.
+would rather read them than look at them — with the toolbar's state as `ui`
+and the IO's as `io`.
 
-Since each server fronts one instance, the two pages answer without the instance in the path
+Since each server fronts one instance, the pages answer without the instance in the path
 as well: `http://192.168.1.40:8033/control` reaches the same page. So does a
 command POSTed to the bare root — that is a client that already has the
 address, and it has always worked.
+
+The address is also what another Pob is pointed at to drive this machine as
+its own — the Pob mode of [IO](18_IO.md), which reads the frame with the `GET`
+and sends every click with the `POST`.
 
 The protocol is the pico-hid board's, so its clients work against Pob
 unchanged. The full command grammar is in

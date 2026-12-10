@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pob — menu</title>
+    <link rel="icon" href="data:," />
+    <style>
+      :root {
+        --ink: #111;
+        --bg: #fff;
+        --dim: #777;
+        --rule: #e6e6e6;
+        --page: 630px;
+        --control: 46px;
+        --code: "Fira Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+        color: var(--ink);
+        background: var(--bg);
+        display: flex;
+        justify-content: center;
+        padding: 18px 16px;
+      }
+
+      .container {
+        width: 100%;
+        max-width: var(--page);
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+
+      header {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      h1 {
+        margin: 0;
+        font-family: var(--code);
+        font-size: 22px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+      }
+
+      h1 small {
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--dim);
+        margin-left: 8px;
+      }
+
+      header a {
+        font-size: 13px;
+        color: var(--dim);
+      }
+
+      .box {
+        border: 1px solid var(--ink);
+      }
+
+      .box h2 {
+        margin: 0;
+        padding: 0 12px;
+        height: var(--control);
+        display: flex;
+        align-items: center;
+        font-size: 13px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        border-bottom: 1px solid var(--ink);
+      }
+
+      /* The toolbar, one button per row: icon, name, what it does, and the
+         state at the right for the ones that have one. The same flat 1px
+         rule between rows as the index page's lists. */
+      .buttons {
+        display: flex;
+        flex-direction: column;
+      }
+
+      button.item {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        width: 100%;
+        min-height: 56px;
+        padding: 10px 12px;
+        border: 0;
+        border-radius: 0;
+        -webkit-appearance: none;
+        appearance: none;
+        background: var(--bg);
+        color: var(--ink);
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+        touch-action: manipulation;
+        -webkit-tap-highlight-color: transparent;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+
+      button.item + button.item {
+        border-top: 1px solid var(--rule);
+      }
+
+      @media (hover: hover) {
+        button.item:hover {
+          background: #f4f4f4;
+        }
+      }
+
+      button.item:active {
+        background: #e9e9e9;
+      }
+
+      button.item:disabled {
+        color: var(--dim);
+        cursor: default;
+      }
+
+      .icon {
+        flex: none;
+        width: 36px;
+        height: 36px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border: 1px solid var(--ink);
+      }
+
+      /* A toggle that is on: the square is filled, like the live button on
+         the control page. */
+      button.item.on .icon {
+        background: var(--ink);
+        color: var(--bg);
+      }
+
+      button.item.hot .icon {
+        background: #c0392b;
+        border-color: #c0392b;
+        color: var(--bg);
+      }
+
+      .icon svg {
+        width: 18px;
+        height: 18px;
+      }
+
+      .icon .glyph {
+        font-family: var(--code);
+        font-size: 10px;
+        font-weight: 600;
+      }
+
+      .text {
+        flex: 1;
+        min-width: 0;
+      }
+
+      .name {
+        display: block;
+        font-size: 15px;
+        font-weight: 500;
+      }
+
+      .what {
+        display: block;
+        margin-top: 2px;
+        font-size: 13px;
+        color: var(--dim);
+      }
+
+      .state {
+        flex: none;
+        font-family: var(--code);
+        font-size: 12px;
+        color: var(--dim);
+        min-width: 32px;
+        text-align: right;
+      }
+
+      button.item.on .state,
+      button.item.hot .state {
+        color: var(--ink);
+        font-weight: 600;
+      }
+
+      .note {
+        margin: 0;
+        font-size: 13px;
+        color: var(--dim);
+        min-height: 18px;
+      }
+
+      .note.bad {
+        color: #c0392b;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="container">
+      <header>
+        <h1>Menu<small id="instance"></small></h1>
+        <a href="." id="back">index</a>
+      </header>
+
+      <section class="box">
+        <h2>Toolbar</h2>
+        <div class="buttons" id="buttons"></div>
+      </section>
+
+      <p class="note" id="note"></p>
+    </main>
+
+    <script>
+      // The Pob toolbar as a page. Every button here is one on the window's
+      // toolbar, in the same order, and pressing one is a POST to
+      // menu/<action>; the state of the toggles comes off /status every couple
+      // of seconds, and off the answer to each press.
+      //
+      // Reached as /menu or /pb-xxxx/menu, so everything is fetched relatively:
+      // "menu/lock" resolves under whichever address got here.
+      const STATUS_MS = 2000;
+      const BASE = location.pathname.replace(/\/menu\/?$/, "/");
+
+      const $ = (id) => document.getElementById(id);
+
+      const svg = (paths) =>
+        `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
+      const glyph = (text) => `<span class="glyph">${text}</span>`;
+
+      // [action, name, what, icon, kind]. kind: "do" for a button that does
+      // something, "toggle" for one with a state, "link" for the IO page.
+      const BUTTONS = [
+        ["settings", "Settings", "open settings.json, on the machine", svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h0a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v0a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'), "do"],
+        ["instance", "Instance", "open ~/.pob/<instance>", svg('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'), "do"],
+        ["logs", "Logs", "open the logs folder", svg('<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h8"/>'), "do"],
+        ["log", ".log", "open this instance's log", glyph(".log"), "do"],
+        ["applog", "app.log", "open the record across instances", glyph("app"), "do"],
+        ["macro", "Macro PSL", "open src/main.macro.psl", svg('<path d="M15 4l5 5L7 22H2v-5z"/><path d="M14 7l3 3M18 2l1 2 2 1-2 1-1 2-1-2-2-1 2-1z"/>'), "do"],
+        ["record", "Record", "record actions into the macro", svg('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/>'), "toggle"],
+        ["execute", "Execute", "replay the macro; stop if it is running", svg('<path d="M7 4l12 8-12 8z" fill="currentColor"/>'), "toggle"],
+        ["target", "Target", "hover the window to read a position", svg('<circle cx="12" cy="12" r="7"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>'), "toggle"],
+        ["crop", "Crop", "drag on the window to read a region", svg('<path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/>'), "toggle"],
+        ["screenshot", "Screenshot", "capture the frame to <instance>/screenshots/", svg('<path d="M3 8a2 2 0 0 1 2-2h2l2-3h6l2 3h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="4"/>'), "do"],
+        ["stream", "Stream", "live video of the frame, for VLC", svg('<circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8"/>'), "toggle"],
+        ["io", "IO", "where the frame comes from and the clicks go", svg('<path d="M4 8h12M12 4l4 4-4 4"/><path d="M20 16H8M12 12l-4 4 4 4"/>'), "link"],
+        ["clickthrough", "Click-Through", "clicks pass through the window", svg('<path d="M7 11V6a1.5 1.5 0 0 1 3 0v5M10 10V4.5a1.5 1.5 0 0 1 3 0V11M13 10.5V6a1.5 1.5 0 0 1 3 0v6M16 11.5V8.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1.5a6 6 0 0 1-4.8-2.4L4 13.5a1.6 1.6 0 0 1 2.6-1.9L7 12.5"/>'), "toggle"],
+        ["lock", "Lock", "hold the window's size, carry what is under it", svg('<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'), "toggle"],
+        ["reset", "Reset", "send the mouse back to its home corner", svg('<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/>'), "do"],
+        ["fullscreen", "Fullscreen", "cover the whole display; the dot comes back", svg('<path d="M4 10V4h6M20 14v6h-6M4 4l7 7M20 20l-7-7"/>'), "toggle"],
+        ["menu", "Hide Menu", "take the toolbar off the window; the dot brings it back", svg('<path d="M6 15l6-6 6 6"/>'), "toggle"],
+      ];
+
+      const rows = new Map();
+
+      function build() {
+        const box = $("buttons");
+        box.innerHTML = "";
+        for (const [action, name, what, icon, kind] of BUTTONS) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "item";
+          btn.dataset.action = action;
+          btn.innerHTML =
+            `<span class="icon">${icon}</span>` +
+            `<span class="text"><span class="name">${name}</span><span class="what">${what}</span></span>` +
+            `<span class="state"></span>`;
+          btn.addEventListener("click", () => press(action, kind));
+          box.appendChild(btn);
+          rows.set(action, btn);
+        }
+      }
+
+      async function press(action, kind) {
+        if (kind === "link") {
+          location.href = BASE + "io";
+          return;
+        }
+        const btn = rows.get(action);
+        btn.disabled = true;
+        try {
+          const resp = await fetch(BASE + "menu/" + action, { method: "POST" });
+          const body = await resp.json().catch(() => ({}));
+          if (!resp.ok) throw new Error(body.error || resp.status);
+          paint(body, lastStatus);
+          $("note").textContent = "";
+          $("note").className = "note";
+        } catch (e) {
+          $("note").textContent = String(e.message || e);
+          $("note").className = "note bad";
+        } finally {
+          btn.disabled = false;
+        }
+      }
+
+      let lastStatus = {};
+
+      // paint draws the toggles from the toolbar's state (ui) and the
+      // instance's (executing, recording, stream).
+      function paint(ui, status) {
+        ui = ui || {};
+        const set = (action, on, hot, text) => {
+          const btn = rows.get(action);
+          btn.classList.toggle("on", !!on && !hot);
+          btn.classList.toggle("hot", !!hot);
+          btn.querySelector(".state").textContent = text;
+        };
+        const recording = ui.recording ?? status.recording;
+        set("record", recording, recording, recording ? "recording" : "off");
+        const executing = status.executing;
+        set("execute", executing, executing, executing ? "running" : "idle");
+        rows.get("execute").querySelector(".name").textContent = executing ? "Stop" : "Execute";
+        set("target", ui.targeting, false, ui.targeting ? "on" : "off");
+        set("crop", ui.cropping, false, ui.cropping ? "on" : "off");
+        const streaming = (status.stream || []).length > 0;
+        set("stream", streaming, streaming, streaming ? "live" : "off");
+        set("clickthrough", ui.click_through, false, ui.click_through ? "on" : "off");
+        set("lock", ui.locked, false, ui.locked ? "locked" : "open");
+        set("fullscreen", ui.fullscreen, false, ui.fullscreen ? "on" : "off");
+        set("menu", ui.menu_hidden, false, ui.menu_hidden ? "hidden" : "shown");
+        rows.get("menu").querySelector(".name").textContent = ui.menu_hidden ? "Show Menu" : "Hide Menu";
+        const io = status.io || {};
+        set("io", io.mode && io.mode !== "local", false, io.mode || "local");
+      }
+
+      async function refresh() {
+        try {
+          const resp = await fetch(BASE + "status", { cache: "no-store" });
+          if (!resp.ok) throw new Error(resp.status);
+          const status = await resp.json();
+          lastStatus = status;
+          $("instance").textContent = status.instance || "";
+          document.title = "Pob — menu" + (status.instance ? " — " + status.instance : "");
+          paint(status.ui, status);
+          if ($("note").classList.contains("lost")) {
+            $("note").textContent = "";
+            $("note").className = "note";
+          }
+        } catch {
+          $("note").textContent = "Lost the instance — it may have been quit.";
+          $("note").className = "note bad lost";
+        }
+      }
+
+      $("back").href = BASE;
+      build();
+      refresh();
+      setInterval(refresh, STATUS_MS);
+    </script>
+  </body>
+</html>

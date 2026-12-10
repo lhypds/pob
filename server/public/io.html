@@ -1,0 +1,923 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pob — IO</title>
+    <link rel="icon" href="data:," />
+    <style>
+      :root {
+        --ink: #111;
+        --bg: #fff;
+        --dim: #777;
+        --rule: #e6e6e6;
+        --page: 900px;
+        --control: 46px;
+        --code: "Fira Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+        color: var(--ink);
+        background: var(--bg);
+        display: flex;
+        justify-content: center;
+        padding: 18px 16px;
+      }
+
+      .container {
+        width: 100%;
+        max-width: var(--page);
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+
+      header {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      h1 {
+        margin: 0;
+        font-family: var(--code);
+        font-size: 22px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+      }
+
+      h1 small {
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--dim);
+        margin-left: 8px;
+      }
+
+      header a {
+        font-size: 13px;
+        color: var(--dim);
+      }
+
+      .box {
+        border: 1px solid var(--ink);
+      }
+
+      .box h2 {
+        margin: 0;
+        padding: 0 12px;
+        height: var(--control);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 13px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        border-bottom: 1px solid var(--ink);
+      }
+
+      .box h2 .status {
+        font-family: var(--code);
+        font-size: 12px;
+        font-weight: 500;
+        text-transform: none;
+        letter-spacing: 0;
+        color: var(--dim);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        max-width: 70%;
+      }
+
+      .body {
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+
+      /* The three-way switch: one row of equal buttons, the chosen one
+         filled, the way the view page shows its two pointing modes. */
+      .segments {
+        display: flex;
+      }
+
+      .segments button {
+        flex: 1;
+        height: var(--control);
+        border: 1px solid var(--ink);
+        border-radius: 0;
+        -webkit-appearance: none;
+        appearance: none;
+        background: var(--bg);
+        color: var(--ink);
+        font: inherit;
+        font-size: 15px;
+        cursor: pointer;
+        touch-action: manipulation;
+        -webkit-tap-highlight-color: transparent;
+      }
+
+      .segments button + button {
+        margin-left: -1px;
+      }
+
+      .segments button.filled {
+        background: var(--ink);
+        color: var(--bg);
+      }
+
+      .field {
+        display: grid;
+        grid-template-columns: 140px 1fr;
+        align-items: center;
+        gap: 10px;
+        min-width: 0;
+      }
+
+      .field label {
+        font-family: var(--code);
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        color: var(--dim);
+      }
+
+      .field .row {
+        display: flex;
+        min-width: 0;
+      }
+
+      input[type="text"],
+      input[type="number"],
+      select {
+        flex: 1;
+        min-width: 0;
+        height: var(--control);
+        padding: 0 12px;
+        border: 1px solid var(--ink);
+        border-radius: 0;
+        -webkit-appearance: none;
+        appearance: none;
+        background: var(--bg);
+        color: var(--ink);
+        font: inherit;
+        font-family: var(--code);
+        font-size: 14px;
+        outline: none;
+      }
+
+      select {
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23111' stroke-width='2'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+        background-repeat: no-repeat;
+        background-position: right 12px center;
+        padding-right: 32px;
+      }
+
+      input.narrow {
+        flex: 0 0 110px;
+      }
+
+      .row > * + * {
+        margin-left: -1px;
+      }
+
+      .x {
+        display: flex;
+        align-items: center;
+        padding: 0 8px;
+        border: 1px solid var(--ink);
+        font-family: var(--code);
+        color: var(--dim);
+      }
+
+      button.action {
+        height: var(--control);
+        padding: 0 16px;
+        border: 1px solid var(--ink);
+        border-radius: 0;
+        -webkit-appearance: none;
+        appearance: none;
+        background: var(--bg);
+        color: var(--ink);
+        font: inherit;
+        font-size: 14px;
+        cursor: pointer;
+        white-space: nowrap;
+        touch-action: manipulation;
+        -webkit-tap-highlight-color: transparent;
+      }
+
+      button.action.filled {
+        background: var(--ink);
+        color: var(--bg);
+      }
+
+      button.action:disabled {
+        color: var(--dim);
+        cursor: default;
+      }
+
+      @media (hover: hover) {
+        button:hover {
+          opacity: 0.85;
+        }
+      }
+
+      .hint {
+        margin: 0;
+        font-size: 13px;
+        color: var(--dim);
+        line-height: 1.45;
+      }
+
+      .hint code {
+        font-family: var(--code);
+        font-size: 12px;
+      }
+
+      /* The two pictures of the calibration: the camera as it sees the
+         screen, with the corners on it, and the screen as it comes out. */
+      .pictures {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+      }
+
+      @media (max-width: 720px) {
+        .pictures {
+          grid-template-columns: 1fr;
+        }
+
+        .field {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      .picture {
+        position: relative;
+        border: 1px solid var(--ink);
+        background: #000;
+        line-height: 0;
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+        min-height: 120px;
+      }
+
+      .picture canvas {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+
+      .picture .caption {
+        position: absolute;
+        left: 0;
+        top: 0;
+        padding: 4px 8px;
+        font-family: var(--code);
+        font-size: 11px;
+        line-height: 1.3;
+        color: var(--bg);
+        background: rgba(0, 0, 0, 0.6);
+        pointer-events: none;
+      }
+
+      .picture .empty {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 12px;
+        font-size: 13px;
+        line-height: 1.4;
+        color: #bbb;
+        text-align: center;
+        pointer-events: none;
+      }
+
+      .picture .empty:empty {
+        display: none;
+      }
+
+      input[type="range"] {
+        flex: 1;
+        accent-color: var(--ink);
+      }
+
+      .value {
+        flex: none;
+        width: 64px;
+        text-align: right;
+        font-family: var(--code);
+        font-size: 13px;
+      }
+
+      .note {
+        margin: 0;
+        font-size: 13px;
+        color: var(--dim);
+        min-height: 18px;
+      }
+
+      .note.bad {
+        color: #c0392b;
+      }
+
+      .hidden {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="container">
+      <header>
+        <h1>IO<small id="instance"></small></h1>
+        <a href="." id="back">index</a>
+      </header>
+
+      <section class="box">
+        <h2>Input &amp; output <span class="status" id="state"></span></h2>
+        <div class="body">
+          <div class="segments" id="modes">
+            <button type="button" data-mode="local">Local</button>
+            <button type="button" data-mode="pob">Pob</button>
+            <button type="button" data-mode="hardware">Hardware</button>
+          </div>
+          <p class="hint" id="mode-hint"></p>
+        </div>
+      </section>
+
+      <!-- Another Pob: one address for both halves. -->
+      <section class="box" id="pob-box">
+        <h2>Pob</h2>
+        <div class="body">
+          <div class="field">
+            <label for="pob-url">Address</label>
+            <div class="row">
+              <input id="pob-url" type="text" placeholder="http://192.168.1.41:8033/pb-a703" autocomplete="off" spellcheck="false" />
+              <button class="action" type="button" id="pob-probe">Check</button>
+            </div>
+          </div>
+          <p class="hint">
+            The other machine's instance address, as its toolbar badge copies it or
+            <code>pob status</code> prints it. Its frame is read from there and the pointer and keys are
+            sent there — view and control together, since they are one machine.
+          </p>
+        </div>
+      </section>
+
+      <!-- A camera and a board. -->
+      <section class="box" id="hw-box">
+        <h2>Hardware</h2>
+        <div class="body">
+          <div class="field">
+            <label>Input</label>
+            <div class="segments" id="kinds">
+              <button type="button" data-kind="webcam">Webcam</button>
+              <button type="button" data-kind="url">Image URL</button>
+            </div>
+          </div>
+          <div class="field" id="device-field">
+            <label for="device">Camera</label>
+            <div class="row">
+              <select id="device"></select>
+              <button class="action" type="button" id="devices-refresh">List</button>
+            </div>
+          </div>
+          <div class="field" id="camera-field">
+            <label for="size">Size / fps</label>
+            <div class="row">
+              <input id="size" class="narrow" type="text" placeholder="1280x720" autocomplete="off" spellcheck="false" />
+              <input id="fps" class="narrow" type="number" min="0" max="120" placeholder="auto" />
+            </div>
+          </div>
+          <div class="field" id="url-field">
+            <label for="in-url">Picture</label>
+            <div class="row">
+              <input id="in-url" type="text" placeholder="http://camera.local/snapshot.jpg — or an MJPEG stream" autocomplete="off" spellcheck="false" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="screen-w">Screen</label>
+            <div class="row">
+              <input id="screen-w" class="narrow" type="number" min="16" max="8192" />
+              <span class="x">×</span>
+              <input id="screen-h" class="narrow" type="number" min="16" max="8192" />
+            </div>
+          </div>
+          <p class="hint">
+            The resolution of the screen the camera is looking at. The straightened frame is rendered at
+            exactly this size, so a pixel in the frame is a pixel on that screen and a move of one is one.
+          </p>
+          <div class="field">
+            <label for="out-url">Output</label>
+            <div class="row">
+              <input id="out-url" type="text" placeholder="http://192.168.1.50/  — the pico-hid board's API" autocomplete="off" spellcheck="false" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="cmd-key">cmd is</label>
+            <div class="row">
+              <select id="cmd-key">
+                <option value="gui">GUI — Command, for a Mac behind the board</option>
+                <option value="ctrl">CTRL — for Windows or Linux</option>
+              </select>
+              <input id="mouse-scale" class="narrow" type="number" step="0.05" min="0.05" max="20" title="mouse scale" />
+            </div>
+          </div>
+          <p class="hint">
+            The board is a USB mouse and keyboard to the machine it is plugged into. Turn pointer
+            acceleration off there, so one HID unit is one pixel; the number beside the key is a scale
+            on every move for when it is not. Any address speaking the pico-hid grammar works here,
+            another Pob included.
+          </p>
+        </div>
+      </section>
+
+      <section class="box" id="cal-box">
+        <h2>Calibration <span class="status" id="cal-status"></span></h2>
+        <div class="body">
+          <div class="pictures">
+            <div class="picture" id="raw-picture">
+              <canvas id="raw"></canvas>
+              <span class="caption">camera — drag the corners onto the screen's</span>
+              <div class="empty" id="raw-empty"></div>
+            </div>
+            <div class="picture" id="out-picture">
+              <canvas id="out"></canvas>
+              <span class="caption" id="out-caption">straightened</span>
+              <div class="empty" id="out-empty"></div>
+            </div>
+          </div>
+          <div class="field">
+            <label>Corners</label>
+            <div class="row">
+              <button class="action" type="button" id="detect">Auto-detect</button>
+              <button class="action" type="button" id="corners-reset">Reset</button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="k1">Lens k1</label>
+            <div class="row">
+              <input id="k1" type="range" min="-0.5" max="0.5" step="0.005" />
+              <span class="value" id="k1-value">0</span>
+            </div>
+          </div>
+          <div class="field">
+            <label for="k2">Lens k2</label>
+            <div class="row">
+              <input id="k2" type="range" min="-0.5" max="0.5" step="0.005" />
+              <span class="value" id="k2-value">0</span>
+            </div>
+          </div>
+          <p class="hint">
+            Put the four corners on the four corners of the screen in the camera's picture — top-left,
+            top-right, bottom-right, bottom-left — and the picture on the right is what the agent sees.
+            A wide lens bows the screen's edges outward; a little negative k1 bows them back. Auto-detect
+            finds the brightest large region, which is nearly always the screen, and is a start to nudge.
+          </p>
+        </div>
+      </section>
+
+      <div class="row" style="display: flex; gap: 12px">
+        <button class="action filled" type="button" id="apply">Apply</button>
+        <p class="note" id="note" style="align-self: center"></p>
+      </div>
+    </main>
+
+    <script>
+      // Where this instance's frame comes from and where its clicks go. The
+      // config is the instance's io.json, read and written through io/config;
+      // what is drawn here is read off the machine like every other page —
+      // the raw camera picture from io/raw, the straightened frame from the
+      // instance root, the same GET the view page makes.
+      //
+      // Reached as /io or /pb-xxxx/io, so everything is fetched relatively.
+      const BASE = location.pathname.replace(/\/io\/?$/, "/");
+      const STATE_MS = 2500;
+      const PREVIEW_MS = 500;
+
+      const $ = (id) => document.getElementById(id);
+
+      let config = null;
+      let instance = "";
+      let dirty = false;
+
+      const HINTS = {
+        local: "The window: the frame is what the window stands over, and the clicks are this machine's. The default.",
+        pob: "Another Pob's view and control, by its address. The frame is read from it, and every click and key is sent to it; this window shows that frame.",
+        hardware: "A camera pointed at a screen and a pico-hid board plugged into the machine behind it. The camera's picture is straightened into that screen's own pixels; this window shows the result.",
+      };
+
+      // --- form <-> config -------------------------------------------------
+      function fill(cfg) {
+        config = cfg;
+        setMode(cfg.mode, false);
+        $("pob-url").value = cfg.pob.url || "";
+        const hw = cfg.hardware;
+        setKind(hw.input.kind, false);
+        $("size").value = hw.input.size || "";
+        $("fps").value = hw.input.fps || "";
+        $("in-url").value = hw.input.url || "";
+        $("screen-w").value = hw.input.screen[0];
+        $("screen-h").value = hw.input.screen[1];
+        $("out-url").value = hw.output.url || "";
+        $("cmd-key").value = hw.output.cmd_key || "gui";
+        $("mouse-scale").value = hw.output.mouse_scale || 1;
+        $("k1").value = hw.input.k1 || 0;
+        $("k2").value = hw.input.k2 || 0;
+        $("k1-value").textContent = Number($("k1").value).toFixed(3);
+        $("k2-value").textContent = Number($("k2").value).toFixed(3);
+        corners = hw.input.corners.map((p) => ({ x: p.x, y: p.y }));
+        setDevice(hw.input.device || "");
+        drawRaw();
+      }
+
+      function read() {
+        const cfg = JSON.parse(JSON.stringify(config));
+        cfg.mode = mode;
+        cfg.pob.url = $("pob-url").value.trim();
+        const hw = cfg.hardware;
+        hw.input.kind = kind;
+        hw.input.device = $("device").value;
+        hw.input.size = $("size").value.trim();
+        hw.input.fps = parseInt($("fps").value, 10) || 0;
+        hw.input.url = $("in-url").value.trim();
+        hw.input.screen = [parseInt($("screen-w").value, 10) || 0, parseInt($("screen-h").value, 10) || 0];
+        hw.input.corners = corners.map((p) => ({ x: p.x, y: p.y }));
+        hw.input.k1 = parseFloat($("k1").value) || 0;
+        hw.input.k2 = parseFloat($("k2").value) || 0;
+        hw.output.url = $("out-url").value.trim();
+        hw.output.cmd_key = $("cmd-key").value;
+        hw.output.mouse_scale = parseFloat($("mouse-scale").value) || 1;
+        return cfg;
+      }
+
+      let mode = "local";
+      function setMode(m, touched = true) {
+        mode = m;
+        for (const btn of $("modes").querySelectorAll("button")) {
+          btn.classList.toggle("filled", btn.dataset.mode === m);
+        }
+        $("mode-hint").textContent = HINTS[m] || "";
+        $("pob-box").classList.toggle("hidden", m !== "pob");
+        $("hw-box").classList.toggle("hidden", m !== "hardware");
+        $("cal-box").classList.toggle("hidden", m !== "hardware");
+        if (touched) markDirty();
+      }
+
+      let kind = "webcam";
+      function setKind(k, touched = true) {
+        kind = k;
+        for (const btn of $("kinds").querySelectorAll("button")) {
+          btn.classList.toggle("filled", btn.dataset.kind === k);
+        }
+        $("device-field").classList.toggle("hidden", k !== "webcam");
+        $("camera-field").classList.toggle("hidden", k !== "webcam");
+        $("url-field").classList.toggle("hidden", k !== "url");
+        if (touched) markDirty();
+      }
+
+      function markDirty() {
+        dirty = true;
+        $("apply").textContent = "Apply";
+      }
+
+      for (const btn of $("modes").querySelectorAll("button")) {
+        btn.addEventListener("click", () => setMode(btn.dataset.mode));
+      }
+      for (const btn of $("kinds").querySelectorAll("button")) {
+        btn.addEventListener("click", () => setKind(btn.dataset.kind));
+      }
+      for (const id of ["pob-url", "size", "fps", "in-url", "screen-w", "screen-h", "out-url", "cmd-key", "mouse-scale", "device"]) {
+        $(id).addEventListener("input", markDirty);
+        $(id).addEventListener("change", markDirty);
+      }
+
+      // --- the cameras -----------------------------------------------------
+      let devices = [];
+      function setDevice(id) {
+        const sel = $("device");
+        sel.innerHTML = "";
+        const seen = new Set();
+        const add = (value, label) => {
+          if (seen.has(value)) return;
+          seen.add(value);
+          const opt = document.createElement("option");
+          opt.value = value;
+          opt.textContent = label;
+          sel.appendChild(opt);
+        };
+        add("", "first camera");
+        for (const d of devices) add(d.id, d.id === d.name ? d.name : `${d.name} [${d.id}]`);
+        if (id && !seen.has(id)) add(id, id);
+        sel.value = id;
+      }
+
+      async function loadDevices() {
+        $("devices-refresh").disabled = true;
+        try {
+          const resp = await fetch(BASE + "io/devices", { cache: "no-store" });
+          const body = await resp.json();
+          if (!resp.ok) throw new Error(body.error || resp.status);
+          devices = body.devices || [];
+          setDevice($("device").value || (config && config.hardware.input.device) || "");
+          if (!devices.length) note("No camera was found — plug one in, and check ffmpeg is installed.", true);
+        } catch (e) {
+          note("Cannot list cameras: " + (e.message || e), true);
+        } finally {
+          $("devices-refresh").disabled = false;
+        }
+      }
+      $("devices-refresh").addEventListener("click", loadDevices);
+
+      // --- the other Pob ---------------------------------------------------
+      $("pob-probe").addEventListener("click", async () => {
+        const url = $("pob-url").value.trim();
+        $("pob-probe").disabled = true;
+        try {
+          const resp = await fetch(BASE + "io/probe", { method: "POST", body: JSON.stringify({ url }) });
+          const body = await resp.json();
+          if (!resp.ok) throw new Error(body.error || resp.status);
+          note(`Found ${body.instance} at ${body.url}.`);
+        } catch (e) {
+          note(String(e.message || e), true);
+        } finally {
+          $("pob-probe").disabled = false;
+        }
+      });
+
+      // --- calibration -----------------------------------------------------
+      // The raw picture is drawn into a canvas with the four corners over it,
+      // and dragging a corner moves it; the straightened picture beside it is
+      // the instance's own frame, so it shows the corners as they stand on
+      // the machine — which is after Apply, and after every corner drop, which
+      // applies on its own so the result is seen as it is made.
+      const rawCanvas = $("raw");
+      const rawPaint = rawCanvas.getContext("2d");
+      const outCanvas = $("out");
+      const outPaint = outCanvas.getContext("2d", { alpha: false });
+      let rawBitmap = null;
+      let corners = [
+        { x: 0.1, y: 0.1 },
+        { x: 0.9, y: 0.1 },
+        { x: 0.9, y: 0.9 },
+        { x: 0.1, y: 0.9 },
+      ];
+      const HANDLE = 10;
+      const LABELS = ["TL", "TR", "BR", "BL"];
+
+      function drawRaw() {
+        if (!rawBitmap) return;
+        if (rawCanvas.width !== rawBitmap.width || rawCanvas.height !== rawBitmap.height) {
+          rawCanvas.width = rawBitmap.width;
+          rawCanvas.height = rawBitmap.height;
+        }
+        const w = rawCanvas.width;
+        const h = rawCanvas.height;
+        rawPaint.drawImage(rawBitmap, 0, 0);
+        const pts = corners.map((p) => [p.x * w, p.y * h]);
+        // The quad: white over black so it reads on any picture.
+        rawPaint.lineWidth = 3;
+        rawPaint.strokeStyle = "rgba(0,0,0,0.7)";
+        rawPaint.beginPath();
+        pts.forEach(([x, y], i) => (i ? rawPaint.lineTo(x, y) : rawPaint.moveTo(x, y)));
+        rawPaint.closePath();
+        rawPaint.stroke();
+        rawPaint.lineWidth = 1.5;
+        rawPaint.strokeStyle = "#fff";
+        rawPaint.stroke();
+        const r = HANDLE * (w / rawCanvas.clientWidth || 1);
+        pts.forEach(([x, y], i) => {
+          rawPaint.beginPath();
+          rawPaint.arc(x, y, r, 0, Math.PI * 2);
+          rawPaint.fillStyle = "rgba(255,255,255,0.9)";
+          rawPaint.fill();
+          rawPaint.lineWidth = 2;
+          rawPaint.strokeStyle = "#000";
+          rawPaint.stroke();
+          rawPaint.fillStyle = "#000";
+          rawPaint.font = `${Math.round(r * 1.1)}px sans-serif`;
+          rawPaint.textAlign = "center";
+          rawPaint.textBaseline = "middle";
+          rawPaint.fillText(LABELS[i], x, y);
+        });
+      }
+
+      // Dragging a corner. Pointer position to a fraction of the picture, the
+      // nearest handle within reach is the one taken, and a drop applies.
+      let dragging = -1;
+      function fraction(e) {
+        const box = rawCanvas.getBoundingClientRect();
+        return { x: (e.clientX - box.left) / box.width, y: (e.clientY - box.top) / box.height };
+      }
+      rawCanvas.addEventListener("pointerdown", (e) => {
+        if (!rawBitmap) return;
+        e.preventDefault();
+        const box = rawCanvas.getBoundingClientRect();
+        const p = fraction(e);
+        let best = -1;
+        let bestD = Infinity;
+        corners.forEach((c, i) => {
+          const d = Math.hypot((c.x - p.x) * box.width, (c.y - p.y) * box.height);
+          if (d < bestD) {
+            bestD = d;
+            best = i;
+          }
+        });
+        if (bestD > HANDLE * 2.5) return;
+        dragging = best;
+        rawCanvas.setPointerCapture(e.pointerId);
+      });
+      rawCanvas.addEventListener("pointermove", (e) => {
+        if (dragging < 0) return;
+        const p = fraction(e);
+        corners[dragging] = { x: Math.min(1.2, Math.max(-0.2, p.x)), y: Math.min(1.2, Math.max(-0.2, p.y)) };
+        drawRaw();
+      });
+      const endDrag = (e) => {
+        if (dragging < 0) return;
+        dragging = -1;
+        if (rawCanvas.hasPointerCapture?.(e.pointerId)) rawCanvas.releasePointerCapture(e.pointerId);
+        markDirty();
+        if (config && config.mode === "hardware") apply(true);
+      };
+      rawCanvas.addEventListener("pointerup", endDrag);
+      rawCanvas.addEventListener("pointercancel", endDrag);
+
+      for (const k of ["k1", "k2"]) {
+        $(k).addEventListener("input", () => {
+          $(k + "-value").textContent = Number($(k).value).toFixed(3);
+          markDirty();
+        });
+        $(k).addEventListener("change", () => {
+          if (config && config.mode === "hardware") apply(true);
+        });
+      }
+
+      $("corners-reset").addEventListener("click", () => {
+        corners = [
+          { x: 0.1, y: 0.1 },
+          { x: 0.9, y: 0.1 },
+          { x: 0.9, y: 0.9 },
+          { x: 0.1, y: 0.9 },
+        ];
+        drawRaw();
+        markDirty();
+      });
+
+      $("detect").addEventListener("click", async () => {
+        $("detect").disabled = true;
+        try {
+          const resp = await fetch(BASE + "io/detect", { method: "POST" });
+          const body = await resp.json();
+          if (!resp.ok) throw new Error(body.error || resp.status);
+          corners = body.corners.map((p) => ({ x: p.x, y: p.y }));
+          drawRaw();
+          markDirty();
+          note("Corners set to the brightest region — drag them to fit, then Apply.");
+          if (config && config.mode === "hardware") apply(true);
+        } catch (e) {
+          note(String(e.message || e), true);
+        } finally {
+          $("detect").disabled = false;
+        }
+      });
+
+      // The pictures refresh while the page is open and the mode is hardware
+      // on the machine: the raw one so the camera can be aimed, the output so
+      // the corners can be judged. One request of each in flight at a time.
+      let rawBusy = false;
+      let outBusy = false;
+      async function refreshPictures() {
+        if (document.hidden || !config || config.mode !== "hardware") return;
+        const width = Math.min(1600, Math.ceil(($("raw-picture").clientWidth || 640) * (window.devicePixelRatio || 1)));
+        if (!rawBusy) {
+          rawBusy = true;
+          try {
+            const resp = await fetch(BASE + `io/raw?w=${width}&q=70&t=${Date.now()}`, { cache: "no-store" });
+            if (!resp.ok) throw new Error(await resp.text());
+            const bitmap = await createImageBitmap(await resp.blob());
+            if (rawBitmap) rawBitmap.close();
+            rawBitmap = bitmap;
+            $("raw-empty").textContent = "";
+            drawRaw();
+          } catch (e) {
+            $("raw-empty").textContent = "No camera picture: " + String(e.message || e).trim();
+          } finally {
+            rawBusy = false;
+          }
+        }
+        if (!outBusy && instance) {
+          outBusy = true;
+          try {
+            const resp = await fetch(BASE + `${instance}/?format=jpeg&w=${width}&q=70&t=${Date.now()}`, { cache: "no-store" });
+            if (!resp.ok) throw new Error(await resp.text());
+            const sw = resp.headers.get("X-Pob-Source-Width");
+            const sh = resp.headers.get("X-Pob-Source-Height");
+            const bitmap = await createImageBitmap(await resp.blob());
+            if (outCanvas.width !== bitmap.width || outCanvas.height !== bitmap.height) {
+              outCanvas.width = bitmap.width;
+              outCanvas.height = bitmap.height;
+            }
+            outPaint.drawImage(bitmap, 0, 0);
+            bitmap.close();
+            $("out-empty").textContent = "";
+            $("out-caption").textContent = sw ? `straightened — ${sw}×${sh}` : "straightened";
+          } catch (e) {
+            $("out-empty").textContent = "No frame: " + String(e.message || e).trim();
+          } finally {
+            outBusy = false;
+          }
+        }
+      }
+
+      // --- apply and state -------------------------------------------------
+      function note(text, bad = false) {
+        $("note").textContent = text;
+        $("note").className = "note" + (bad ? " bad" : "");
+      }
+
+      async function apply(quiet = false) {
+        const cfg = read();
+        $("apply").disabled = true;
+        try {
+          const resp = await fetch(BASE + "io/config", { method: "POST", body: JSON.stringify(cfg) });
+          const body = await resp.json();
+          if (!resp.ok) throw new Error(body.error || resp.status);
+          config = body.config;
+          dirty = false;
+          $("apply").textContent = "Applied";
+          showState(body.state);
+          if (!quiet) note(cfg.mode === "local" ? "Back to the window." : "Applied — the window now shows the remote frame.");
+        } catch (e) {
+          note(String(e.message || e), true);
+        } finally {
+          $("apply").disabled = false;
+        }
+      }
+      $("apply").addEventListener("click", () => apply(false));
+
+      function showState(state) {
+        if (!state) return;
+        let text = state.mode;
+        if (state.label) text += " — " + state.label;
+        if (state.width) text += ` — ${state.width}×${state.height}`;
+        $("state").textContent = text;
+        $("state").title = state.detail || "";
+        const cal = state.error || state.detail || "";
+        $("cal-status").textContent = cal;
+        $("cal-status").style.color = state.error ? "#c0392b" : "";
+      }
+
+      async function load() {
+        try {
+          const resp = await fetch(BASE + "io/config", { cache: "no-store" });
+          const body = await resp.json();
+          if (!resp.ok) throw new Error(body.error || resp.status);
+          fill(body.config);
+          showState(body.state);
+        } catch (e) {
+          note("Cannot read the IO config: " + (e.message || e), true);
+        }
+      }
+
+      async function refreshState() {
+        try {
+          const resp = await fetch(BASE + "status", { cache: "no-store" });
+          if (!resp.ok) throw new Error(resp.status);
+          const status = await resp.json();
+          instance = status.instance || "";
+          $("instance").textContent = instance;
+          document.title = "Pob — IO" + (instance ? " — " + instance : "");
+          if (status.io) showState(status.io);
+        } catch {
+          // The pictures say so on their own.
+        }
+      }
+
+      $("back").href = BASE;
+      (async () => {
+        await refreshState();
+        await load();
+        if (mode === "hardware" || config) loadDevices();
+        refreshPictures();
+      })();
+      setInterval(refreshState, STATE_MS);
+      setInterval(refreshPictures, PREVIEW_MS);
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) refreshPictures();
+      });
+    </script>
+  </body>
+</html>

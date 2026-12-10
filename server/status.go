@@ -32,6 +32,14 @@ type Status struct {
 	// has no control for it, so this is the only place it is told.
 	ViewFPS float64 `json:"view_fps"`
 
+	// UI is the toolbar's state as the shell last reported it — locked,
+	// click-through, fullscreen, menu hidden, targeting, cropping — which the
+	// menu page draws its buttons from. Nil from an instance with no shell.
+	UI map[string]any `json:"ui,omitempty"`
+	// IO is where the frame comes from and the clicks go: the mode, what it is
+	// connected to, the frame's size. See the IO page.
+	IO any `json:"io,omitempty"`
+
 	// Filled in by the server itself, whatever the instance reports.
 	Port int      `json:"port"`
 	URLs []string `json:"urls"`

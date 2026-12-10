@@ -32,11 +32,12 @@ the rest are left where they are to be copied across by hand.
 | `server` | `true` | Run the [Pob Server](09_Server.md). `false` stops Pob accepting pointer and keyboard commands from the network, and takes the [Web UI](12_Web%20UI.md) down with it |
 | `server_port` | `8033` | The port the [Pob Server](09_Server.md) is reached through. `POB_SERVER_PORT` overrides it. Each further instance on the machine adds 2 (`8035`, `8037`, …) |
 | `webui_view_fps` | `5` | How often the [Web UI](12_Web%20UI.md)'s view page refetches the picture, in frames per second (`0.1`–`30`, clamped). Every frame is a screen capture on this machine, which is why the rate is set here and not on the page |
+| `io_fps` | `10` | How often the window redraws a remote frame while [IO](18_IO.md) is not local — another Pob's view, or the straightened camera picture — in frames per second (`0.5`–`30`, clamped). For a Pob source every frame is a screen capture on the other machine; for a camera it is a straightening on this one |
 | `stream_fps` | `30` | Frames per second of the toolbar's [Stream](17_Stream.md) (`1`–`60`) |
 | `stream_width` | `1920` | Widest the stream's picture is sent, in pixels; a smaller frame is never scaled up. Lower it, or `stream_bitrate`, when a player keeps falling behind |
 | `stream_crf` | `18` | x264 quality of the stream: lower is sharper, higher is fewer bytes (typically `16`–`28`) |
 | `stream_bitrate` | `"20M"` | The stream's bitrate ceiling, in ffmpeg's notation — `"8M"` for slow Wi-Fi |
-| `stream_ffmpeg` | — | The ffmpeg to run, when it is neither on the PATH nor where a package manager puts it |
+| `stream_ffmpeg` | — | The ffmpeg to run, when it is neither on the PATH nor where a package manager puts it. The same ffmpeg reads a webcam for [IO](18_IO.md) |
 | `mcp` | `true` | Run the [MCP server](08_MCP.md), which starts with the instance so a client that has Pob registered finds it there. `false` keeps the port closed |
 | `mcp_port` | `8032` | The port [MCP](08_MCP.md) clients reach this machine through — the one written into their config, so changing it means changing theirs. `POB_MCP_PORT` overrides it. Each further instance on the machine adds 2 (`8034`, `8036`, …) |
 | `mcp_host` | `0.0.0.0` | The interface the [MCP server](08_MCP.md) binds. Every one of them by default, so a client on another machine reaches it — loopback keeps working alongside. `127.0.0.1` closes it to this machine. `POB_MCP_HOST` overrides it |

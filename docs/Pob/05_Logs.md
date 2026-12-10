@@ -13,6 +13,7 @@ Structure
 └── pb-<uid>/                                     an instance directory; the one INSTANCE names is the one in use.
     ├── instance.json                             which instance this is: its id, the name `pob new` gave it, when it last ran, and how the shell last left the window — where it was (`window_x`, `window_y`, `window_width`, `window_height`) whether it was locked (`is_locked`), and whether it was left fullscreen (`fullscreen`). While it runs it also carries the pid and the [Control API](11_Control%20API.md) port the `pob` CLI reaches it on.
     ├── instance.log                              timestamped instance and macro lifecycle, every executed step, important core messages, and what each `:: … ::` slot was filled with.
+    ├── io.json                                   where this instance's frame comes from and its clicks go — the window, another Pob, or a camera and a board — and the camera's calibration. Written by the [IO](18_IO.md) page; absent until something other than local has been set.
     ├── src/                                      this instance's [macros](03_Macro%20PSL.md).
     │   ├── main.macro.psl                        the entry point: what Record writes and Execute replays. `.macro.psl` says psl fills its `:: … ::` slots.
     │   ├── <name>.macro.psl                      anything `main` calls that has slots of its own.

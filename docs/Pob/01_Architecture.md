@@ -56,6 +56,14 @@ Everything that drives the machine goes through those same calls — a macro
 replay, the MCP server, and the Pob server — so a tap on a phone and a tool
 call from a model take exactly the same path.
 
+The bridge is also where those calls can be sent somewhere else. With
+[IO](18_IO.md) set to another Pob, or to a camera and a pico-hid board, the
+bridge hands every capture and every click to `core/internal/pobio` instead of
+the shell — the frame is fetched or straightened there, the commands go out
+over HTTP — and nothing above the bridge knows the difference. The shell then
+draws the remote frame the core sends it (`io.frame`) in place of the desktop,
+and sends back what is clicked on it (`io.input`).
+
 All coordinates crossing the boundary are screenshot pixels; the shell owns
 the conversion to real screen positions. Porting to a new platform means
 reimplementing only the shell — the brain is shared.

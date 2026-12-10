@@ -32,6 +32,22 @@ final class CoreBridge: ObservableObject {
     @Published var streamURL: String?
     /// Incremented whenever the Go core requests the screenshot flash effect.
     @Published var flashTick = 0
+    /// Where this instance's frame comes from and its clicks go — "local" (the
+    /// window), "pob" (another Pob) or "hardware" (a camera and a board). Pushed
+    /// by the Go core as io.state whenever it changes; while it is not local the
+    /// window shows the remote frame instead of the desktop behind it.
+    @Published var ioMode = "local"
+    /// What the remote is, in a few words, for the IO button's tooltip.
+    @Published var ioLabel = ""
+    /// Why the remote is not working, when it is not.
+    @Published var ioError = ""
+    /// The latest remote frame, decoded, and the size it stands for in the
+    /// remote's own pixels — the space a click on it is sent back in.
+    @Published var ioFrame: CGImage?
+    @Published var ioFrameSource = CGSize.zero
+    /// Decoding a JPEG is not main-thread work; a serial queue keeps the frames
+    /// in order.
+    private let decodeQueue = DispatchQueue(label: "corebridge.decode", qos: .userInteractive)
     /// The last toolbar state the Go core asked for — `pob lock`, `pob
     /// clickthrough`, `pob record`, which are the toolbar's own buttons pressed
     /// from a terminal. The view watches this and does what the button does,
@@ -173,6 +189,39 @@ final class CoreBridge: ObservableObject {
         notify(method: "stream.toggle", params: [:])
     }
 
+    /// Toolbar IO button: the Go core opens the IO page — a page on the Pob
+    /// server, where the mode is picked and a camera is calibrated — through
+    /// ui.openURL, or says why it cannot.
+    func openIO() {
+        notify(method: "io.open", params: [:])
+    }
+
+    /// Asks the Go core to say the IO state again — for a view that came up
+    /// after the first io.state went out.
+    func queryIO() {
+        notify(method: "io.query", params: [:])
+    }
+
+    /// Tells the Go core whether the window is showing the remote frame, and
+    /// how wide a picture is worth sending for it. The core sends io.frame
+    /// notifications while it is on, at io_fps.
+    func watchIO(on: Bool, maxWidth: Int) {
+        notify(method: "io.watch", params: ["on": on, "maxWidth": max(1, maxWidth), "quality": 70])
+    }
+
+    /// Something the user did on the remote frame in the window — a click, a
+    /// drag, a key — for the Go core to carry out on the remote and write into
+    /// the macro while recording. See IOFrameView.
+    func sendIOInput(_ params: [String: Any]) {
+        notify(method: "io.input", params: params)
+    }
+
+    /// The toolbar's state, for /status and the menu page: what the toggles
+    /// are, so a button pressed from a phone flips from where it really is.
+    func reportUIState(_ state: [String: Any]) {
+        notify(method: "ui.state", params: state)
+    }
+
     // MARK: - Message plumbing
 
     private func notify(method: String, params: [String: Any]) {
@@ -239,6 +288,34 @@ final class CoreBridge: ObservableObject {
             let url = params["url"] as? String ?? ""
             DispatchQueue.main.async {
                 self.streamURL = streaming && !url.isEmpty ? url : nil
+            }
+
+        case "io.state":
+            let mode = params["mode"] as? String ?? "local"
+            let label = params["label"] as? String ?? ""
+            let error = params["error"] as? String ?? ""
+            DispatchQueue.main.async {
+                self.ioMode = mode
+                self.ioLabel = label
+                self.ioError = error
+                if mode == "local" {
+                    self.ioFrame = nil
+                    self.ioFrameSource = .zero
+                }
+            }
+
+        case "io.frame":
+            guard let b64 = params["image"] as? String else { return }
+            let sw = params["sourceWidth"] as? Int ?? 0
+            let sh = params["sourceHeight"] as? Int ?? 0
+            decodeQueue.async {
+                guard let data = Data(base64Encoded: b64),
+                      let source = CGImageSourceCreateWithData(data as CFData, nil),
+                      let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return }
+                DispatchQueue.main.async {
+                    self.ioFrame = image
+                    self.ioFrameSource = CGSize(width: sw > 0 ? sw : image.width, height: sh > 0 ? sh : image.height)
+                }
             }
 
         case "frames.channel":
@@ -352,6 +429,51 @@ final class CoreBridge: ObservableObject {
             requestUI(.record, on: params["recording"] as? Bool ?? false)
             if let id { respond(id: id, result: [:]) }
 
+        // The rest of the toolbar, for the menu page.
+        case "ui.fullscreen":
+            requestUI(.fullscreen, on: params["on"] as? Bool ?? false)
+            if let id { respond(id: id, result: [:]) }
+
+        case "ui.menuHidden":
+            requestUI(.menuHidden, on: params["hidden"] as? Bool ?? false)
+            if let id { respond(id: id, result: [:]) }
+
+        case "ui.target":
+            requestUI(.target, on: params["on"] as? Bool ?? false)
+            if let id { respond(id: id, result: [:]) }
+
+        case "ui.crop":
+            requestUI(.crop, on: params["on"] as? Bool ?? false)
+            if let id { respond(id: id, result: [:]) }
+
+        // The file buttons: what each opens is the settings service's to know.
+        case "ui.open":
+            let what = params["what"] as? String ?? ""
+            let known = ["settings", "instance", "logs", "log", "applog", "macro"].contains(what)
+            DispatchQueue.main.async {
+                switch what {
+                case "settings": self.settings.openSettingsFile()
+                case "instance": self.settings.openInstanceFolder()
+                case "logs": self.settings.openLogsFolder()
+                case "log": self.settings.openInstanceLog()
+                case "applog": self.settings.openAppLog()
+                case "macro": self.settings.openMacroFile()
+                default: break
+                }
+            }
+            if let id {
+                if known { respond(id: id, result: [:]) } else { respondError(id: id, message: "nothing to open called \(what)") }
+            }
+
+        case "ui.openURL":
+            let address = params["url"] as? String ?? ""
+            if let url = URL(string: address), url.scheme != nil {
+                DispatchQueue.main.async { NSWorkspace.shared.open(url) }
+                if let id { respond(id: id, result: [:]) }
+            } else if let id {
+                respondError(id: id, message: "not an address: \(address)")
+            }
+
         case "ui.alert":
             let title = params["title"] as? String ?? "Pob"
             let message = params["message"] as? String ?? ""
@@ -373,7 +495,7 @@ final class CoreBridge: ObservableObject {
     /// become. It carries a count rather than only the state so that asking
     /// twice for the same thing is two commands — see uiCommandCount.
     struct UICommand: Equatable {
-        enum Kind { case lock, clickThrough, record }
+        enum Kind { case lock, clickThrough, record, fullscreen, menuHidden, target, crop }
         let count: Int
         let kind: Kind
         let on: Bool

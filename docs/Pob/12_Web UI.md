@@ -2,7 +2,7 @@
 Web UI
 ======
 
-Three pages, served from the machine's own address, so a phone on the same
+Five pages, served from the machine's own address, so a phone on the same
 network can drive it and a spare screen can watch it with nothing installed on
 either.
 
@@ -10,9 +10,11 @@ either.
 http://192.168.1.40:8033                    what is running here
 http://192.168.1.40:8033/pb-a703/control    drive the machine
 http://192.168.1.40:8033/pb-a703/view       watch it
+http://192.168.1.40:8033/pb-a703/menu       press the toolbar
+http://192.168.1.40:8033/pb-a703/io         where the frame comes from and the clicks go
 ```
 
-Since one instance runs, the last two answer without the instance in the path
+Since one instance runs, the last four answer without the instance in the path
 as well — `http://192.168.1.40:8033/control`.
 
 
@@ -150,12 +152,59 @@ keep the virtual cursor pinned on screen the way the trackpad does while it is
 in use. Clicking on it does, of course.
 
 
+Menu
+----
+
+The toolbar as a page: every button on the Pob window, in the same order, each
+one a row — icon, name, what it does, and for the toggles the state they are
+in, filled in when on. Pressing one is a `POST` to `menu/<action>`:
+
+```
+curl -X POST http://192.168.1.40:8033/pb-a703/menu/lock
+curl -X POST --data '{"on": false}' http://192.168.1.40:8033/pb-a703/menu/clickthrough
+```
+
+With no body a toggle flips; `{"on": true}` or `{"on": false}` says which way,
+for a client that would rather say than flip. The answer is the toolbar's
+state as JSON, which `/status` carries too as `ui`. The actions are the
+buttons' names: `settings`, `instance`, `logs`, `log`, `applog`, `macro`,
+`record`, `execute` (stop, when it is running), `target`, `crop`,
+`screenshot`, `stream`, `clickthrough`, `lock`, `reset`, `fullscreen` and
+`menu` (hide or show it). The IO button is a link to the IO page.
+
+The buttons that open a file open it on the machine, in the editor its
+`settings.json` names — which is what pressing them does. Target and Crop turn
+their modes on over the window, where the pointer still has to do the hovering.
+
+It is the page for a Pob that is [fullscreen](02_UI.md#fullscreen) — nothing
+on its screen is Pob's to press — and for one across the room. It can start a
+macro replay, which is more than the trackpad can do, and it goes out on the
+same open port as everything else here: `"server": false` takes it down with
+the rest.
+
+The toggles are drawn from what the shell reports, so a window locked by hand
+reads as locked here, and a press from here flips from where the window really
+is. The state is reread every couple of seconds.
+
+
+IO
+--
+
+Where this instance's frame comes from and where its clicks go — the window,
+another Pob, or a camera and a pico-hid board — and, for the camera, the
+calibration that straightens its picture into the screen it is looking at:
+four corners to drag over the camera's picture, two lens sliders, and the
+result beside them as the agent will see it. What the toolbar's **IO** button
+opens. The whole of it is in [IO](18_IO.md).
+
+
 Where they come from
 --------------------
 
-All three are served by the [Pob Server](09_Server.md), so `"server": false`
+All five are served by the [Pob Server](09_Server.md), so `"server": false`
 takes them down with the rest of it. They live in `server/public/` —
-`index.html`, `control.html`, `view.html` — compiled into `pob-core`.
+`index.html`, `control.html`, `view.html`, `menu.html`, `io.html` — compiled
+into `pob-core`.
 
 The control and view pages share `pob.js`: the send queue, the text field, the
 keyboard mirror and the trackpad. Both drive the machine the same way, and
@@ -175,3 +224,5 @@ See also
 - [Pob Server](09_Server.md) — the address to open, and how to turn it off
 - [Operation API](10_Operation%20API.md) — what the pages send and fetch
 - [Pob Keyboard](13_Keyboard.md) — the same thing as a desktop app
+- [UI](02_UI.md) — the toolbar the menu page is a copy of
+- [IO](18_IO.md) — the IO page in full

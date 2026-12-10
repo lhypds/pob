@@ -1,0 +1,323 @@
+package pobio
+
+import (
+	"bytes"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"io"
+	"math"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+
+	"pob/core/internal/bridge"
+)
+
+// A homography fitted to four points takes those points exactly where they
+// were asked to go.
+func TestHomographyHitsItsCorners(t *testing.T) {
+	src := [4]Point{{0, 0}, {100, 0}, {100, 50}, {0, 50}}
+	dst := [4]Point{{12, 7}, {90, 3}, {95, 60}, {8, 55}}
+	h, err := SolveHomography(src, dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range src {
+		x, y := h.Apply(src[i].X, src[i].Y)
+		if math.Abs(x-dst[i].X) > 1e-6 || math.Abs(y-dst[i].Y) > 1e-6 {
+			t.Errorf("corner %d: (%v, %v) -> (%v, %v), want (%v, %v)", i, src[i].X, src[i].Y, x, y, dst[i].X, dst[i].Y)
+		}
+	}
+	if _, err := SolveHomography(src, [4]Point{{0, 0}, {1, 0}, {2, 0}, {3, 0}}); err == nil {
+		t.Error("four points on a line solved as a quadrilateral")
+	}
+}
+
+// The lens goes back the way it came.
+func TestLensRoundTrip(t *testing.T) {
+	lens := Lens{K1: -0.12, K2: 0.03, W: 1280, H: 720}
+	for _, p := range [][2]float64{{0, 0}, {100, 650}, {640, 360}, {1200, 50}} {
+		dx, dy := lens.Distort(p[0], p[1])
+		ux, uy := lens.Undistort(dx, dy)
+		if math.Abs(ux-p[0]) > 1e-4 || math.Abs(uy-p[1]) > 1e-4 {
+			t.Errorf("(%v, %v) distorted to (%v, %v) and back to (%v, %v)", p[0], p[1], dx, dy, ux, uy)
+		}
+	}
+}
+
+// A picture of a tilted screen comes out as the screen: a camera frame with a
+// coloured quadrilateral in it, warped by its corners, is that colour all over
+// — including at its own corners, which is where a mapping one pixel off shows.
+func TestWarpStraightensAQuad(t *testing.T) {
+	cam := image.NewRGBA(image.Rect(0, 0, 400, 300))
+	for y := 0; y < 300; y++ {
+		for x := 0; x < 400; x++ {
+			cam.SetRGBA(x, y, color.RGBA{20, 20, 20, 255})
+		}
+	}
+	// The screen: a trapezoid, wider at the bottom, filled by scanline.
+	corners := [4]Point{{120, 60}, {280, 70}, {330, 250}, {70, 240}}
+	fill(cam, corners, color.RGBA{200, 40, 40, 255})
+
+	out, err := Warp(cam, corners, Lens{W: 400, H: 300}, 160, 90)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Sampled well inside the edges — the bilinear filter blends the last
+	// half-pixel with the background, as it should.
+	for _, p := range [][2]int{{3, 3}, {156, 3}, {156, 86}, {3, 86}, {80, 45}} {
+		c := out.RGBAAt(p[0], p[1])
+		if c.R < 180 || c.G > 60 {
+			t.Errorf("output (%d, %d) = %v, want the screen's red", p[0], p[1], c)
+		}
+	}
+}
+
+// fill paints a convex quadrilateral by scanlines.
+func fill(img *image.RGBA, q [4]Point, c color.RGBA) {
+	b := img.Bounds()
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		fy := float64(y) + 0.5
+		var xs []float64
+		for i := 0; i < 4; i++ {
+			a, bb := q[i], q[(i+1)%4]
+			if (a.Y <= fy && bb.Y > fy) || (bb.Y <= fy && a.Y > fy) {
+				xs = append(xs, a.X+(fy-a.Y)*(bb.X-a.X)/(bb.Y-a.Y))
+			}
+		}
+		if len(xs) < 2 {
+			continue
+		}
+		lo, hi := math.Min(xs[0], xs[1]), math.Max(xs[0], xs[1])
+		for x := int(math.Ceil(lo - 0.5)); float64(x)+0.5 < hi; x++ {
+			if x >= b.Min.X && x < b.Max.X {
+				img.SetRGBA(x, y, c)
+			}
+		}
+	}
+}
+
+// The brightest big thing in the picture is the screen, and its corners are
+// where the quad's are.
+func TestDetectScreenFindsTheBrightQuad(t *testing.T) {
+	cam := image.NewRGBA(image.Rect(0, 0, 640, 480))
+	for y := 0; y < 480; y++ {
+		for x := 0; x < 640; x++ {
+			cam.SetRGBA(x, y, color.RGBA{30, 30, 35, 255})
+		}
+	}
+	corners := [4]Point{{100, 80}, {520, 100}, {540, 400}, {80, 380}}
+	fill(cam, corners, color.RGBA{230, 230, 240, 255})
+	got, err := DetectScreen(cam)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range corners {
+		wantX, wantY := corners[i].X/640, corners[i].Y/480
+		if math.Abs(got[i].X-wantX) > 0.02 || math.Abs(got[i].Y-wantY) > 0.02 {
+			t.Errorf("corner %d = (%.3f, %.3f), want (%.3f, %.3f)", i, got[i].X, got[i].Y, wantX, wantY)
+		}
+	}
+}
+
+// Encode is the shell's capture pipeline in Go: the shrink keeps the shape,
+// the source size is the picture's own, and a crop is cut before anything.
+func TestEncodeSizes(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 1600, 900))
+	shot, err := Encode(img, bridge.ShotOptions{Format: "jpeg", MaxWidth: 800}, &Point{10, 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if shot.Width != 800 || shot.Height != 450 || shot.SourceWidth != 1600 || shot.SourceHeight != 900 {
+		t.Errorf("shot = %dx%d of %dx%d", shot.Width, shot.Height, shot.SourceWidth, shot.SourceHeight)
+	}
+	if conf, err := jpeg.DecodeConfig(bytes.NewReader(shot.Bytes)); err != nil || conf.Width != 800 {
+		t.Errorf("bytes are not an 800-wide JPEG: %v", err)
+	}
+	cropped, err := Encode(img, bridge.ShotOptions{Crop: &bridge.CropRect{X: 100, Y: 100, W: 200, H: 50}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cropped.Width != 200 || cropped.Height != 50 || cropped.SourceWidth != 200 || !bytes.HasPrefix(cropped.Bytes, []byte("\x89PNG")) {
+		t.Errorf("crop = %dx%d of %dx%d, %q", cropped.Width, cropped.Height, cropped.SourceWidth, cropped.SourceHeight, cropped.Bytes[:4])
+	}
+	// A picture handed back unshrunk, with a cursor on it, is a copy: the
+	// source must not have been drawn on.
+	Encode(img, bridge.ShotOptions{}, &Point{5, 5})
+	if img.RGBAAt(6, 6) != (color.RGBA{}) {
+		t.Error("the cursor was drawn into the source picture")
+	}
+}
+
+// Pob's key names go out as the API's — the reverse of server/keys.go.
+func TestAPIKey(t *testing.T) {
+	cases := []struct {
+		key, cmdKey, want string
+		ok                bool
+	}{
+		{"return", "gui", "ENTER", true},
+		{"cmd+v", "gui", "GUI+v", true},
+		{"cmd+v", "ctrl", "CTRL+v", true},
+		{"ctrl+shift+t", "gui", "CTRL+SHIFT+t", true},
+		{"forwarddelete", "gui", "DELETE", true},
+		{"backspace", "gui", "BACKSPACE", true},
+		{"f12", "gui", "F12", true},
+		{"slash", "gui", "FORWARD_SLASH", true},
+		{"*", "gui", "*", true},
+		{"cmd++", "gui", "GUI++", true},
+		{"A", "gui", "a", true},
+		{"wat", "gui", "", false},
+		{"hyper+a", "gui", "", false},
+		{"", "gui", "", false},
+	}
+	for _, c := range cases {
+		got, ok := apiKey(c.key, c.cmdKey)
+		if ok != c.ok || got != c.want {
+			t.Errorf("apiKey(%q, %q) = %q, %v; want %q, %v", c.key, c.cmdKey, got, ok, c.want, c.ok)
+		}
+	}
+}
+
+// received is what a fake board or Pob saw arrive.
+type received struct {
+	mu     sync.Mutex
+	bodies []string
+}
+
+func (r *received) handler(w http.ResponseWriter, req *http.Request) {
+	body, _ := io.ReadAll(req.Body)
+	r.mu.Lock()
+	r.bodies = append(r.bodies, string(body))
+	r.mu.Unlock()
+	_, _ = io.WriteString(w, "OK")
+}
+
+func (r *received) all() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]string(nil), r.bodies...)
+}
+
+// A board is a relative mouse: a move to a point is the difference from where
+// the cursor was, in steps it can take, and a reset drives into the corner
+// first since it cannot ask where the pointer is.
+func TestOperatorAgainstABoard(t *testing.T) {
+	var got received
+	srv := httptest.NewServer(http.HandlerFunc(got.handler))
+	defer srv.Close()
+
+	op := newOperator(srv.URL, false, "ctrl", 1)
+	op.setBounds(1920, 1080)
+	if err := op.moveTo(300, 20); err != nil {
+		t.Fatal(err)
+	}
+	if err := op.click(); err != nil {
+		t.Fatal(err)
+	}
+	if err := op.keyPress("cmd+c"); err != nil {
+		t.Fatal(err)
+	}
+	if err := op.typeText("hi\nthere"); err != nil {
+		t.Fatal(err)
+	}
+	if err := op.scroll(0, 80); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"mouse=MOVE(120,0)", "mouse=MOVE(120,0)", "mouse=MOVE(40,0)",
+		"mouse=CLICK(0,0)",
+		"keycode=CTRL+c",
+		"typing=hi", "keycode=ENTER", "typing=there",
+		"mouse=SCROLL(0,-2)",
+	}
+	if !reflect.DeepEqual(got.all(), want) {
+		t.Errorf("board saw %q, want %q", got.all(), want)
+	}
+	if x, y := op.position(); x != 300 || y != 20 {
+		t.Errorf("cursor at (%d, %d), want (300, 20)", x, y)
+	}
+	// Off the frame is held to it.
+	_ = op.moveRelative(5000, 5000)
+	if x, y := op.position(); x != 1919 || y != 1079 {
+		t.Errorf("cursor at (%d, %d), want the far corner", x, y)
+	}
+	if err := op.keyPress("nosuchkey"); err == nil {
+		t.Error("an unknown key was sent anyway")
+	}
+}
+
+// Another Pob takes the point itself.
+func TestOperatorAgainstAPob(t *testing.T) {
+	var got received
+	srv := httptest.NewServer(http.HandlerFunc(got.handler))
+	defer srv.Close()
+	op := newOperator(srv.URL+"/pb-aaaa", true, "gui", 1)
+	op.setBounds(3000, 2000)
+	_ = op.moveTo(640, 400)
+	_ = op.drag(10, 5)
+	_ = op.reset()
+	want := []string{
+		"mouse=MOVE_TO(640,400)",
+		"mouse=PRESS(0,0)", "mouse=MOVE_TO(650,405)", "mouse=RELEASE(0,0)",
+		"mouse=MOVE_TO(20,20)",
+	}
+	if !reflect.DeepEqual(got.all(), want) {
+		t.Errorf("pob saw %q, want %q", got.all(), want)
+	}
+}
+
+// io.json comes back as it went, and a missing one is the defaults.
+func TestConfigRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	cfg, err := Load(dir)
+	if err != nil || cfg.Mode != ModeLocal || cfg.Hardware.Input.Screen != [2]int{1920, 1080} {
+		t.Fatalf("defaults = %+v, %v", cfg, err)
+	}
+	cfg.Mode = ModePob
+	cfg.Pob.URL = "http://10.0.0.2:8033/pb-a703"
+	cfg.Hardware.Input.Corners[2] = Point{0.95, 0.9}
+	if err := Save(dir, cfg); err != nil {
+		t.Fatal(err)
+	}
+	back, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(back, cfg) {
+		t.Errorf("loaded %+v, saved %+v", back, cfg)
+	}
+	if filepath.Base(filepath.Join(dir, FileName)) != "io.json" {
+		t.Error("the file is not io.json")
+	}
+}
+
+func TestValidate(t *testing.T) {
+	cfg := Defaults()
+	if err := cfg.Validate(); err != nil {
+		t.Errorf("defaults do not validate: %v", err)
+	}
+	cfg.Mode = ModePob
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "empty") {
+		t.Errorf("pob with no address validated: %v", err)
+	}
+	cfg.Pob.URL = "ftp://x"
+	if err := cfg.Validate(); err == nil {
+		t.Error("a non-http address validated")
+	}
+	cfg = Defaults()
+	cfg.Mode = ModeHardware
+	cfg.Hardware.Input.Screen = [2]int{1, 1}
+	if err := cfg.Validate(); err == nil {
+		t.Error("a 1x1 screen validated")
+	}
+	cfg = Defaults()
+	cfg.Mode = "sideways"
+	if err := cfg.Validate(); err == nil {
+		t.Error("an unknown mode validated")
+	}
+}

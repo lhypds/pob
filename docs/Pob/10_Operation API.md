@@ -42,6 +42,10 @@ That address is the machine itself, so the method says what you want of it:
 | `GET` | `/<instance-id>/` | A PNG of what the machine looks like right now, virtual cursor included — or something cheaper, on request |
 | `GET` | `/<instance-id>/control` | The [Web UI](12_Web%20UI.md) control page — text field, keyboard mirror, trackpad |
 | `GET` | `/<instance-id>/view` | The [Web UI](12_Web%20UI.md) view page, which refetches that frame on a clock you can set |
+| `GET` | `/<instance-id>/menu` | The [Web UI](12_Web%20UI.md#menu) menu page: the toolbar, every button of it |
+| `POST` | `/<instance-id>/menu/<action>` | Presses a toolbar button — `lock`, `record`, `execute`, `screenshot`, … — flipping a toggle, or setting it with a body of `{"on": true}`. Answers with the toolbar's state |
+| `GET` | `/<instance-id>/io` | The [IO](18_IO.md) page: where the frame comes from and the clicks go |
+| `GET`, `POST` | `/<instance-id>/io/config` | That setting as JSON — read, and written. `io/raw`, `io/devices`, `io/detect` and `io/probe` are the page's own helpers, listed in [IO](18_IO.md) |
 | `GET` | `/<instance-id>/status` | What is running here, as JSON — the same facts `pob status` prints |
 | `GET` | `/<instance-id>/pob.js` | The script both pages drive the machine with |
 | `GET` | `/` | The [Web UI](12_Web%20UI.md) index page: those facts, and the address above to go on with |

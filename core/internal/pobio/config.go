@@ -1,0 +1,246 @@
+// Package pobio is where Pob's perception and operation go when they do not go
+// to the window: another Pob's view and control, or a webcam pointed at a screen
+// and a pico-hid board plugged into the machine it shows.
+//
+// Everything above the bridge — a macro replay, the MCP tools, the Pob server,
+// the `pob` CLI — keeps calling the bridge exactly as it did; the bridge asks
+// here first, and with a remote in place the frame comes from the remote and
+// the clicks go to it. The window shows the frame it is working from instead of
+// the desktop behind it, so what is on screen is still what the agent sees.
+package pobio
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// The three places a frame can come from and a click can go to.
+const (
+	ModeLocal    = "local"    // the window: the desktop behind it, the shell's own mouse and keyboard
+	ModePob      = "pob"      // another Pob instance, view and control together, by its address
+	ModeHardware = "hardware" // a webcam or an image source, and a pico-hid board's API
+)
+
+// Input kinds for ModeHardware.
+const (
+	InputWebcam = "webcam" // a camera on this machine, read through ffmpeg
+	InputURL    = "url"    // a picture on the network: a snapshot URL refetched, or an MJPEG stream
+)
+
+// Point is a position in some picture's pixels, or normalised to 0–1 of it
+// when it is one of a Config's corners.
+type Point struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+}
+
+// Config is <instance>/io.json: which of the three the instance is set to, and
+// what each needs. All three blocks are kept however the mode is set, so
+// switching back and forth does not mean typing the addresses again.
+type Config struct {
+	Mode     string    `json:"mode"`
+	Pob      PobTarget `json:"pob"`
+	Hardware Hardware  `json:"hardware"`
+}
+
+// PobTarget is another Pob: its Operation API address, which is both where its
+// frame is read from (GET) and where commands are sent (POST). One address, since
+// the two are one machine — see docs/Pob/10_Operation API.md.
+type PobTarget struct {
+	URL string `json:"url"`
+}
+
+// Hardware is a screen looked at through a camera and driven through a board.
+type Hardware struct {
+	Input  HardwareInput  `json:"input"`
+	Output HardwareOutput `json:"output"`
+}
+
+// HardwareInput is where the picture comes from and how it is straightened.
+type HardwareInput struct {
+	Kind string `json:"kind"`
+	// Device names the camera for ffmpeg: an index or a name on macOS, a
+	// /dev/video path on Linux, a DirectShow name on Windows. Empty is the
+	// first one.
+	Device string `json:"device"`
+	// Size and FPS are passed to the camera when set ("1280x720", 30); a camera
+	// that refuses a rate it does not have is told so by ffmpeg, which is why
+	// they are not guessed.
+	Size string `json:"size"`
+	FPS  int    `json:"fps"`
+	// URL is the picture when Kind is InputURL.
+	URL string `json:"url"`
+	// Corners are where the screen's four corners sit in the camera's picture —
+	// top-left, top-right, bottom-right, bottom-left — as fractions of its
+	// width and height, so a camera that changes resolution keeps them.
+	Corners [4]Point `json:"corners"`
+	// K1 and K2 are the lens's radial distortion, the coefficients of the usual
+	// r² and r⁴ model: a wide-angle webcam bows the screen's edges outward, and a
+	// small negative K1 bows them back.
+	K1 float64 `json:"k1"`
+	K2 float64 `json:"k2"`
+	// Screen is the resolution the straightened picture is rendered at — the
+	// target machine's own, so a pixel in the frame is a pixel on its screen and
+	// a relative mouse move of one is one.
+	Screen [2]int `json:"screen"`
+}
+
+// HardwareOutput is the board: pico-hid's HTTP API, which the Pob server speaks
+// too, so the same address can also be another Pob.
+type HardwareOutput struct {
+	URL string `json:"url"`
+	// CmdKey is what Pob's "cmd" modifier is sent as — "gui" for a Mac behind
+	// the board (the key beside the space bar), "ctrl" for Windows or Linux.
+	// The board does not know what it is plugged into, and neither does Pob.
+	CmdKey string `json:"cmd_key"`
+	// MouseScale multiplies every relative move: a target with pointer
+	// acceleration, or a HID unit that is not one of its pixels, moves further
+	// or shorter than asked, and this is the knob that squares it.
+	MouseScale float64 `json:"mouse_scale"`
+}
+
+// Defaults is what an instance has before anything is set: local, with the
+// usual guesses filled into the other two blocks so the page has something
+// to show.
+func Defaults() Config {
+	return Config{
+		Mode: ModeLocal,
+		Hardware: Hardware{
+			Input: HardwareInput{
+				Kind:    InputWebcam,
+				Corners: [4]Point{{0.1, 0.1}, {0.9, 0.1}, {0.9, 0.9}, {0.1, 0.9}},
+				Screen:  [2]int{1920, 1080},
+			},
+			Output: HardwareOutput{CmdKey: "gui", MouseScale: 1},
+		},
+	}
+}
+
+// FileName is the file the config is kept in, inside the instance directory.
+const FileName = "io.json"
+
+// Load reads <dir>/io.json, or the defaults when there is none. A file that
+// cannot be read is the defaults too, said in the error so it can be logged.
+func Load(dir string) (Config, error) {
+	cfg := Defaults()
+	data, err := os.ReadFile(filepath.Join(dir, FileName))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return cfg, nil
+		}
+		return cfg, err
+	}
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return Defaults(), fmt.Errorf("%s: %w", FileName, err)
+	}
+	cfg.normalize()
+	return cfg, nil
+}
+
+// Save writes the config to <dir>/io.json.
+func Save(dir string, cfg Config) error {
+	cfg.normalize()
+	data, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, FileName), append(data, '\n'), 0o644)
+}
+
+// normalize fills what a hand-edited or partial file leaves out, so the rest of
+// the package can read the struct without checking every field.
+func (c *Config) normalize() {
+	def := Defaults()
+	c.Mode = strings.ToLower(strings.TrimSpace(c.Mode))
+	if c.Mode == "" {
+		c.Mode = ModeLocal
+	}
+	c.Pob.URL = strings.TrimSpace(c.Pob.URL)
+	in := &c.Hardware.Input
+	in.Kind = strings.ToLower(strings.TrimSpace(in.Kind))
+	if in.Kind == "" {
+		in.Kind = InputWebcam
+	}
+	in.Device = strings.TrimSpace(in.Device)
+	in.Size = strings.TrimSpace(in.Size)
+	in.URL = strings.TrimSpace(in.URL)
+	if in.Screen[0] <= 0 || in.Screen[1] <= 0 {
+		in.Screen = def.Hardware.Input.Screen
+	}
+	// Corners all at zero is a file that never had them; the default frame is a
+	// better start than a quad with no area.
+	var zero [4]Point
+	if in.Corners == zero {
+		in.Corners = def.Hardware.Input.Corners
+	}
+	out := &c.Hardware.Output
+	out.URL = strings.TrimSpace(out.URL)
+	out.CmdKey = strings.ToLower(strings.TrimSpace(out.CmdKey))
+	if out.CmdKey == "" {
+		out.CmdKey = "gui"
+	}
+	if out.MouseScale <= 0 {
+		out.MouseScale = 1
+	}
+}
+
+// Validate says what is wrong with a config before anything is started from
+// it, so the page can show the reason rather than a source that quietly does
+// not come up.
+func (c Config) Validate() error {
+	switch c.Mode {
+	case ModeLocal:
+		return nil
+	case ModePob:
+		if c.Pob.URL == "" {
+			return errors.New("the Pob address is empty — http://<machine>:8033/pb-xxxx")
+		}
+		return checkURL(c.Pob.URL)
+	case ModeHardware:
+		in := c.Hardware.Input
+		switch in.Kind {
+		case InputWebcam:
+		case InputURL:
+			if in.URL == "" {
+				return errors.New("the image source address is empty")
+			}
+			if err := checkURL(in.URL); err != nil {
+				return err
+			}
+		default:
+			return fmt.Errorf("unknown input kind %q: webcam or url", in.Kind)
+		}
+		if in.Screen[0] < 16 || in.Screen[1] < 16 || in.Screen[0] > 8192 || in.Screen[1] > 8192 {
+			return fmt.Errorf("the screen size %dx%d is not one a screen has", in.Screen[0], in.Screen[1])
+		}
+		for i, p := range in.Corners {
+			if p.X < -0.5 || p.X > 1.5 || p.Y < -0.5 || p.Y > 1.5 {
+				return fmt.Errorf("corner %d is off the picture", i+1)
+			}
+		}
+		if c.Hardware.Output.URL != "" {
+			if err := checkURL(c.Hardware.Output.URL); err != nil {
+				return err
+			}
+		}
+		if ck := c.Hardware.Output.CmdKey; ck != "gui" && ck != "ctrl" {
+			return fmt.Errorf("cmd_key is %q: gui or ctrl", ck)
+		}
+		return nil
+	default:
+		return fmt.Errorf("unknown mode %q: local, pob or hardware", c.Mode)
+	}
+}
+
+func checkURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("%q is not an http address", raw)
+	}
+	return nil
+}

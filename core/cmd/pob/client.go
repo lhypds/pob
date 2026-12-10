@@ -439,6 +439,74 @@ func printStream(result map[string]any) {
 	fmt.Println("A network caching of 300-500 ms keeps it close to live.")
 }
 
+// cmdIO is the toolbar's IO button from the terminal: with nothing after it,
+// where the frame comes from and the clicks go; `local` and `pob <url>` set it;
+// `open` opens the IO page, where the camera half is calibrated.
+func cmdIO(inst *Instance, args []string) {
+	if len(args) == 0 || args[0] == "status" {
+		result, err := inst.get("/io", 3*time.Second)
+		if err != nil {
+			fail("cannot reach instance %s: %v", inst.ID, err)
+		}
+		state, _ := result["state"].(map[string]any)
+		printIOState(state)
+		return
+	}
+	var body map[string]any
+	switch args[0] {
+	case "local":
+		body = map[string]any{"mode": "local"}
+	case "pob":
+		if len(args) < 2 {
+			fail("pob io pob needs the other Pob's address: pob io pob http://192.168.1.41:8033/pb-a703")
+		}
+		body = map[string]any{"mode": "pob", "pob": map[string]any{"url": args[1]}}
+	case "hardware":
+		body = map[string]any{"mode": "hardware"}
+	case "open":
+		status, err := inst.get("/status", 3*time.Second)
+		if err != nil {
+			fail("cannot reach instance %s: %v", inst.ID, err)
+		}
+		pob, _ := status["server"].(map[string]any)
+		addr, _ := pob["url"].(string)
+		if running, _ := pob["running"].(bool); !running || addr == "" {
+			fail(`the IO page is served by the Pob server, which is off — set "server": true in settings.json`)
+		}
+		fmt.Println(addr + "/io")
+		_ = openInBrowser(addr + "/io")
+		return
+	default:
+		fail("pob io takes local, pob <url>, hardware or open — not %q", args[0])
+	}
+	result, err := inst.post("/io", body, 15*time.Second)
+	if err != nil {
+		fail("cannot set IO: %v", err)
+	}
+	state, _ := result["state"].(map[string]any)
+	printIOState(state)
+}
+
+func printIOState(state map[string]any) {
+	mode, _ := state["mode"].(string)
+	if mode == "" {
+		mode = "local"
+	}
+	fmt.Printf("IO:         %s\n", mode)
+	if label, _ := state["label"].(string); label != "" {
+		fmt.Printf("Target:     %s\n", label)
+	}
+	if detail, _ := state["detail"].(string); detail != "" {
+		fmt.Printf("Source:     %s\n", detail)
+	}
+	if w := intField(state, "width"); w > 0 {
+		fmt.Printf("Frame:      %dx%d\n", w, intField(state, "height"))
+	}
+	if errText, _ := state["error"].(string); errText != "" {
+		fmt.Printf("Error:      %s\n", errText)
+	}
+}
+
 func cmdScreenshot(inst *Instance) {
 	// Generous timeout: the shell may need a moment to capture.
 	result, err := inst.post("/screenshot", nil, 60*time.Second)

@@ -103,6 +103,12 @@ type Server struct {
 	// The live video stream, nil while it is off — see stream.go.
 	stream   *stream
 	onStream func(streaming bool, url string, err error)
+
+	// The toolbar, for the menu page (menu.go), and the instance's IO, for the
+	// IO page (io.go). Nil until the instance hands them in; a test server has
+	// neither.
+	menu Menu
+	io   IOControl
 }
 
 // New prepares the server. instance is the instance id, which is also a path

@@ -597,6 +597,11 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// FindFFmpeg is findFFmpeg for the IO package, which opens a camera with the
+// same ffmpeg; HideConsole is the platform's way of keeping it off the desktop.
+func FindFFmpeg(configured string) (string, error) { return findFFmpeg(configured) }
+func HideConsole(cmd *exec.Cmd)                      { hideConsole(cmd) }
+
 // findFFmpeg is the ffmpeg to run: the one named in settings.json, else the
 // one on PATH, else the usual places a package manager puts it — a desktop
 // app is often started with a PATH that has none of them.

@@ -17,7 +17,10 @@ Features:
 
 - Macro PSL language, combines macros with AI prompts.  
 - MCP server, enables AI to operate desktop applications directly.  
-- Pob server, provides a web interface for remote control and monitoring.  
+- Pob server, provides a web interface for remote control and monitoring — the
+  toolbar itself is a page (`/menu`).  
+- IO, points the frame and the clicks at another Pob, or at a webcam aimed at
+  a screen and a pico-hid board plugged into the machine behind it.  
 - Supports Windows, macOS, and Linux.
 
 
@@ -141,6 +144,8 @@ Documentation
 | [Development](docs/Pob/14_Development.md) | Building, the dev scripts, and cutting a release |
 | [VMWare](docs/Pob/15_VMWare.md) | Running and driving the Windows shell in a VM, from a Mac |
 | [Microsandbox](docs/Pob/16_Microsandbox.md) | `pob launch --msb` — Pob on a Linux microVM of its own, with Firefox in it and a copy of this machine's `~/.pob` |
+| [Stream](docs/Pob/17_Stream.md) | The toolbar's Stream button: what Pob frames as live video, for VLC |
+| [IO](docs/Pob/18_IO.md) | The toolbar's IO button: another Pob's view and control, or a webcam and a pico-hid board, with the camera's calibration |
 
 
 License
