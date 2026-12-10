@@ -29,8 +29,11 @@ MACOS_DIR="$SCRIPT_DIR"
 OUTPUT_DIR="$MACOS_DIR/macos_app"
 APP_BUNDLE="$OUTPUT_DIR/$APP_NAME.app"
 CONTENTS="$APP_BUNDLE/Contents"
-CORE_BINARY="$ROOT_DIR/core/bin/pob-core"
-CLI_BINARY="$ROOT_DIR/core/bin/pob"
+# Not core/bin/pob-core and core/bin/pob: those are what the dev scripts
+# (launch.sh, restart.sh) build, and `go build -o` refuses to overwrite a
+# universal binary — it does not recognise one as its own output.
+CORE_BINARY="$ROOT_DIR/core/bin/pob-core-universal"
+CLI_BINARY="$ROOT_DIR/core/bin/pob-universal"
 
 # ── clean old zips and dmgs ─────────────────────────────────────────────────
 # The macOS zip and dmg are made by release.sh, but a build here is still a build:
