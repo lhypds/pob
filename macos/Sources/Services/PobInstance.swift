@@ -90,6 +90,7 @@ final class PobInstance: NSObject, ObservableObject {
         window.titleVisibility = .hidden
         window.title = "Pob \(AppDelegate.version)"
         window.toolbarStyle = .unifiedCompact
+        installTitlebarBacking(on: window)
 
         if isFullscreen {
             applyFullscreenStyle(to: window)
@@ -403,6 +404,27 @@ final class PobInstance: NSObject, ObservableObject {
         hiddenToolbar = nil
         window.toolbarStyle = .unifiedCompact
         window.toolbar?.isVisible = true
+        installTitlebarBacking(on: window)
+    }
+
+    /// Gives the titlebar a solid fill of its own.
+    ///
+    /// A titlebar has no colour: what shows in it is the window's background,
+    /// and this window's background is clear, because the content below has to
+    /// be a hole onto the desktop. Left at that, the toolbar is a strip of glass
+    /// with whatever is behind the window showing through its buttons. Only the
+    /// content is meant to be seen through, so the strip gets the fill an
+    /// ordinary window would have had there.
+    ///
+    /// The titlebar is rebuilt whenever the styleMask is — a hidden menu and
+    /// fullscreen both take it off — so this is asked for again each time it
+    /// comes back, and does nothing when the fill is already in place.
+    private func installTitlebarBacking(on window: NSWindow) {
+        guard let titlebar = window.standardWindowButton(.closeButton)?.superview,
+              !titlebar.subviews.contains(where: { $0 is TitlebarBackingView }) else { return }
+        let backing = TitlebarBackingView(frame: titlebar.bounds)
+        backing.autoresizingMask = [.width, .height]
+        titlebar.addSubview(backing, positioned: .below, relativeTo: nil)
     }
 
     /// The dot's hit box in screen coordinates. With the menu hidden the frame
@@ -580,4 +602,18 @@ extension PobInstance {
         if isMenuHidden { frame.size.height += hiddenTitlebarHeight }
         settings.saveWindowFrame(frame)
     }
+}
+
+
+/// The titlebar's fill — see `PobInstance.installTitlebarBacking(on:)`. Drawn
+/// rather than set as a layer colour so it follows light and dark on its own,
+/// and never hit, so the strip is still dragged and double-clicked as a
+/// titlebar.
+private final class TitlebarBackingView: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.windowBackgroundColor.setFill()
+        dirtyRect.fill()
+    }
+
+    override func hitTest(_: NSPoint) -> NSView? { nil }
 }

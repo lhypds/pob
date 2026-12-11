@@ -26,7 +26,7 @@ The page for when all you remember is the machine. Three boxes:
 - **Instance** — what `pob status` prints: the instance ID, root, psl,
   whether a session is executing, whether recording is on, the MCP server, and
   the port this one is on.
-- **Pages** — the control and view pages, as links to follow.
+- **Pages** — the control, view, menu and IO pages, as links to follow.
 - **Endpoints** — what to call rather than visit. The machine's address appears
   twice, once per method, since a `GET` there is a picture of it and a `POST`
   is a command to it. One click selects a whole address to copy.

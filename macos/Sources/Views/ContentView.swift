@@ -595,10 +595,12 @@ struct InstanceContentView: View {
                 ?? "Stream — live video of the frame, for VLC")
         }
         ToolbarItem(placement: .automatic) {
-            Button(action: { bridge.openIO() }) {
-                Image(systemName: "arrow.left.arrow.right")
-                    .foregroundStyle(isRemote ? Color.accentColor : (controlActiveState == .inactive ? Color.secondary : Color.primary))
-            }
+            // The two letters rather than a symbol: nothing in SF Symbols says
+            // "input and output", and a pair of arrows read as swap or sync.
+            IOButton(
+                tint: isRemote ? Color.accentColor : (controlActiveState == .inactive ? Color.secondary : Color.primary),
+                action: { bridge.openIO() }
+            )
             .help(isRemote
                 ? "IO — \(bridge.ioMode): \(bridge.ioLabel) (click to change)"
                 : "IO — where the frame comes from and the clicks go: this window, another Pob, or a camera and a pico-hid board")
@@ -822,6 +824,31 @@ private struct InstanceLogButton: View {
         )
         .overlay(HoverDetectorView(isHovered: $isHovered))
         .help("Instance Log — ⌥ for app.log")
+    }
+}
+
+/// The IO button: text, like the .log button beside the file icons, and plain
+/// for the same reason — a bordered text button in a toolbar is drawn as a
+/// capsule of its own, the one boxed button in a row of bare symbols.
+private struct IOButton: View {
+    let tint: Color
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Text("IO")
+                .font(.system(size: 9, design: .monospaced))
+                .foregroundStyle(tint)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 2)
+        }
+        .buttonStyle(.plain)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(isHovered ? Color.primary.opacity(0.1) : Color.clear)
+        )
+        .overlay(HoverDetectorView(isHovered: $isHovered))
     }
 }
 
