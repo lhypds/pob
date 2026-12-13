@@ -11,7 +11,9 @@ Tools (Swift) on macOS, GTK 3 development libraries on Linux (see
 ./setup.sh      # select your OS (recorded in the SYSTEM file), then
                 # check toolchains and build core + that OS shell
 ./launch.sh     # build, pick the instance(s), run
-./restart.sh    # rebuild and relaunch in the background (logs to ~/.pob/app.log)
+./restart.sh    # rebuild and relaunch in the background (logs to ~/.pob/app.log);
+                # on macOS: build, install, and bring back the instances that
+                # were running (--debug for a quicker, this-Mac-only build)
 ./stop.sh       # stop the app and the core process
 ./build.sh      # release build (the dist/Pob folder a release zip is made of)
 ./install.sh    # build and install on this machine (--no-build to skip the build)
@@ -47,9 +49,19 @@ permission system. Posting mouse and keyboard events needs Accessibility, which
 macOS grants per app identity: `./launch.sh` runs `macos/.build/*/Pob` as a child
 of your terminal, so the events are attributed to the terminal app and borrow
 its grant, while `Pob.app` is its own identity and needs its own — added by
-hand, since nothing prompts for Accessibility. `macos/build.sh` ad-hoc signs
-the bundle whenever no Developer ID is in the keychain, and macOS pins an
-ad-hoc grant to that exact binary, so every rebuild invalidates it: the toggle
+hand, since nothing prompts for Accessibility.
+
+macOS keeps that grant against the bundle's signature, so what
+`macos/build.sh` signs with decides whether the next build still has it. It
+takes a Developer ID when the keychain has one, then an Apple Development
+certificate — the one Xcode makes for a signed-in Apple ID — and with either
+the grant is kept against the certificate and the bundle ID: grant once, and
+`./install.sh` after every change keeps working. `POB_SIGN_IDENTITY` names a
+certificate outright. A release (`release.sh`) never takes the development
+certificate, which is for this developer's machines only.
+
+With neither, the bundle is ad-hoc signed, and an ad-hoc signature is the
+binary's own hash, so every rebuild invalidates the grant: the toggle
 stays on in the list while clicks stop working — and screenshots come back
 black or empty the same way. After replacing an installed copy, reset both
 services and grant them again:

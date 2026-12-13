@@ -213,7 +213,7 @@ if [[ "$SYSTEM" == "macos" ]]; then
   MACOS_ZIP="Pob-${VERSION}-macos.zip"
 
   echo "==> Building macOS app…"
-  ./macos/build.sh
+  POB_RELEASE=1 ./macos/build.sh
 
   echo "==> Zipping $MACOS_DIST -> $MACOS_ZIP"
   rm -f "$MACOS_ZIP"

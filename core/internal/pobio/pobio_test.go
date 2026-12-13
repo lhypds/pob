@@ -2,6 +2,7 @@ package pobio
 
 import (
 	"bytes"
+	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -474,5 +475,43 @@ func TestPreviewOpensThePickedCamera(t *testing.T) {
 	}
 	if m.pv == nil || !m.Active() {
 		t.Fatal("no preview beside the running camera")
+	}
+}
+
+// A trackpad scrolls in many small pixel amounts, most under a notch. None of
+// them is lost: they add up to the notches the same distance in one go makes.
+func TestOperatorScrollKeepsWhatIsUnderANotch(t *testing.T) {
+	var got received
+	srv := httptest.NewServer(http.HandlerFunc(got.handler))
+	defer srv.Close()
+
+	op := newOperator(srv.URL, true, "gui", 1)
+	for i := 0; i < 20; i++ { // 20 × 12 px = 240 px = 6 notches
+		if err := op.scroll(0, 12); err != nil {
+			t.Fatal(err)
+		}
+	}
+	notches := 0
+	for _, body := range got.all() {
+		var x, n int
+		if _, err := fmt.Sscanf(body, "mouse=SCROLL(%d,%d)", &x, &n); err != nil {
+			t.Fatalf("unexpected command %q", body)
+		}
+		notches += n
+	}
+	if notches != -6 {
+		t.Errorf("240 px in small steps scrolled %d notches, want -6", notches)
+	}
+
+	// Most of a notch, then the few pixels back of a finger lifting: nothing
+	// has gone out for the first, so nothing comes back for the second.
+	sent := len(got.all())
+	for _, dy := range []int{30, -8, -8} {
+		if err := op.scroll(0, dy); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if extra := got.all()[sent:]; len(extra) != 0 {
+		t.Errorf("a scroll under a notch and its slip back sent %q, want nothing", extra)
 	}
 }

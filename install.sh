@@ -318,12 +318,20 @@ case ":$PATH:" in
         ;;
 esac
 
-# macOS pins an ad-hoc grant to the exact binary it was given to, so a build
-# from this folder replacing an installed copy comes with the toggles still on
-# and the clicks silently dropped. See docs/Pob/14_Development.md.
-echo ""
-echo "This is a local build: macOS ties Accessibility and Screen Recording to the"
-echo "exact binary, so replacing an installed copy invalidates the old grants."
-echo "With Pob quit, reset them and grant them again:"
-echo ""
-echo "   tccutil reset All $BUNDLE_ID"
+# macOS keeps a grant against the signature. An ad-hoc one is the binary's own
+# hash, so a build from this folder replacing an installed copy comes with the
+# toggles still on and the clicks silently dropped; one signed with a
+# certificate (see macos/build.sh) keeps its grants from build to build. See
+# docs/Pob/14_Development.md.
+if codesign -dv "$APP" 2>&1 | grep -q '^Signature=adhoc'; then
+    echo ""
+    echo "This build is ad-hoc signed: macOS ties Accessibility and Screen Recording"
+    echo "to the exact binary, so replacing an installed copy invalidates the old"
+    echo "grants. With Pob quit, reset them and grant them again:"
+    echo ""
+    echo "   tccutil reset All $BUNDLE_ID"
+else
+    echo ""
+    echo "Signed with a certificate: the Accessibility and Screen Recording grants"
+    echo "carry over from the last build signed with it."
+fi

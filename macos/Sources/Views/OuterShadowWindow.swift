@@ -35,6 +35,15 @@ final class OuterShadowWindow: NSWindow {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
+    /// Wherever it is asked to be. AppKit keeps a window's top edge under the
+    /// menu bar, and this one's top edge is a margin above its parent's: with
+    /// Pob near the top of the screen the shadow was pushed down by what did
+    /// not fit, and stayed that far off — its hole no longer on the frame, the
+    /// shadow's edge across the bottom of the window — wherever Pob went next.
+    override func constrainFrameRect(_ frameRect: NSRect, to _: NSScreen?) -> NSRect {
+        frameRect
+    }
+
     /// Puts the shadow around `parent` as it stands now. A child window follows
     /// its parent's moves by itself, but not its size.
     func fit(to parent: NSWindow) {

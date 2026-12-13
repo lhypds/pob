@@ -5,6 +5,77 @@ import ApplicationServices
 import Carbon.HIToolbox
 import CoreGraphics
 
+/// Keeps a scroll Pob posts going the way it was posted.
+///
+/// A scroll reverser — Scroll Reverser, Mos, LinearMouse — sits on an event tap
+/// and flips the scrolls it takes for a mouse's, or for a trackpad's, and which
+/// of the two it takes a synthetic one for turns on things that have nothing to
+/// do with it: Scroll Reverser asks whether fingers are on the trackpad right
+/// now. So a scroll posted here went down while the user's fingers were down
+/// and up once they had lifted, and a page driven from another Pob crept
+/// forward and back and never reached its end.
+///
+/// The answer is a tap of Pob's own, after theirs, that looks only at the
+/// scrolls Pob posted — they carry a mark, and in the mark the direction each
+/// axis was posted with — and turns back any that arrive turned around. It is
+/// switched on for the moment a scroll is in flight and off again, so the rest
+/// of the machine's scrolling never waits on this process.
+enum ScrollDirectionGuard {
+    /// "PobS", above a byte that says which way each axis was posted.
+    private static let tag: Int64 = 0x506F_6253
+    private static var tap: CFMachPort?
+    private static var generation = 0
+
+    static func mark(_ event: CGEvent, wheel1: Int32, wheel2: Int32) {
+        let signs: Int64 = (wheel1 < 0 ? 1 : 0) | (wheel2 < 0 ? 2 : 0)
+        event.setIntegerValueField(.eventSourceUserData, value: tag << 8 | signs)
+    }
+
+    /// Main thread. Without Accessibility there is no tap, and no scroll to
+    /// guard either.
+    static func arm() {
+        if tap == nil {
+            tap = CGEvent.tapCreate(tap: .cgAnnotatedSessionEventTap, place: .tailAppendEventTap,
+                                    options: .defaultTap,
+                                    eventsOfInterest: CGEventMask(1 << CGEventType.scrollWheel.rawValue),
+                                    callback: callback, userInfo: nil)
+            if let tap {
+                CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
+            }
+        }
+        guard let tap else { return }
+        CGEvent.tapEnable(tap: tap, enable: true)
+        generation += 1
+        let armed = generation
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            if generation == armed { CGEvent.tapEnable(tap: tap, enable: false) }
+        }
+    }
+
+    private static let callback: CGEventTapCallBack = { _, type, event, _ in
+        let userData = event.getIntegerValueField(.eventSourceUserData)
+        guard type == .scrollWheel, userData >> 8 == tag else {
+            return Unmanaged.passUnretained(event)
+        }
+        let axes: [(Bool, CGEventField, CGEventField, CGEventField)] = [
+            (userData & 1 != 0, .scrollWheelEventDeltaAxis1, .scrollWheelEventPointDeltaAxis1,
+             .scrollWheelEventFixedPtDeltaAxis1),
+            (userData & 2 != 0, .scrollWheelEventDeltaAxis2, .scrollWheelEventPointDeltaAxis2,
+             .scrollWheelEventFixedPtDeltaAxis2),
+        ]
+        for (negative, line, point, fixed) in axes {
+            let now = event.getIntegerValueField(point)
+            guard now != 0, (now < 0) != negative else { continue }
+            let lines = event.getIntegerValueField(line)
+            let fixedPt = event.getDoubleValueField(fixed)
+            event.setIntegerValueField(line, value: -lines)
+            event.setDoubleValueField(fixed, value: -fixedPt)
+            event.setIntegerValueField(point, value: -now)
+        }
+        return Unmanaged.passUnretained(event)
+    }
+}
+
 /// One per instance/window: holds that window's virtual cursor and posts the
 /// (system-wide) mouse and keyboard events for its sessions.
 class MouseService: ObservableObject {
@@ -201,13 +272,34 @@ class MouseService: ObservableObject {
     }
 
     func performScroll(at cgPoint: CGPoint, dx: Int32, dy: Int32) async {
-        await passThrough(arrivingAt: cgPoint) {
+        await MainActor.run { ScrollDirectionGuard.arm() }
+        // Not walked there first, as a click is: a scroll carries its own
+        // position, the window server sends it to whatever is under that — and
+        // takes the pointer along, which is the only reason it leaves at all.
+        // So it is put straight back, a few milliseconds later rather than the
+        // fifth of a second a click's arrival takes; a scroll from a trackpad
+        // is a dozen of these a second, and a pointer that visibly jumps away
+        // and back on each is one that never holds still.
+        await passThrough {
             // wheel1 = vertical (negative = scroll down), wheel2 = horizontal
             if let scroll = CGEvent(scrollWheelEvent2Source: nil, units: .pixel,
                                     wheelCount: 2, wheel1: -dy, wheel2: dx, wheel3: 0)
             {
                 scroll.location = cgPoint
+                ScrollDirectionGuard.mark(scroll, wheel1: -dy, wheel2: dx)
                 scroll.post(tap: .cghidEventTap)
+            }
+            // Until it has been taken in — which is when the pointer turns up
+            // where it was aimed. Putting the pointer back before that is
+            // putting it back before it has left: the scroll then carries it
+            // off after all and nothing brings it home. A fixed few
+            // milliseconds is enough on a quiet machine and not while a
+            // trackpad is pouring scrolls of its own into the same queue, which
+            // is exactly when another Pob is driving this one.
+            for _ in 0 ..< 60 {
+                if let now = CGEvent(source: nil)?.location,
+                   abs(now.x - cgPoint.x) < 2, abs(now.y - cgPoint.y) < 2 { break }
+                try? await Task.sleep(nanoseconds: 1_000_000)
             }
         }
     }

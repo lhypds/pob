@@ -31,6 +31,8 @@ type operator struct {
 	x, y    float64 // the virtual cursor, in frame pixels
 	w, h    int     // the frame's size, the box the cursor is held in
 	lastErr error
+	// What scrolls have asked for and no notch has carried yet, in pixels.
+	scrollX, scrollY float64
 }
 
 func newOperator(url string, absolute bool, cmdKey string, scale float64) *operator {
@@ -285,14 +287,38 @@ func parseDragPath(path string) ([]dragPoint, error) {
 const scrollPixelsPerNotch = 40
 
 func (o *operator) scroll(dx, dy int) error {
-	// The API counts notches with positive scrolling up; Pob counts pixels
-	// downwards.
-	nx := int(math.Round(float64(dx) / scrollPixelsPerNotch))
-	ny := -int(math.Round(float64(dy) / scrollPixelsPerNotch))
+	// The API counts whole notches; a trackpad's scroll arrives as many small
+	// pixel amounts, most of them under a notch. What does not make a notch is
+	// kept for the next call rather than dropped, or a slow scroll would go
+	// nowhere and a fast one would stop short.
+	//
+	// Only whole notches go out, never the nearest one: rounding up sends
+	// distance nobody scrolled yet, and the few pixels a finger slips back as
+	// it lifts would then take a whole notch off again — every scroll ending
+	// with a step backwards.
+	o.mu.Lock()
+	o.scrollX = carryScroll(o.scrollX, dx)
+	o.scrollY = carryScroll(o.scrollY, dy)
+	nx := int(o.scrollX / scrollPixelsPerNotch)
+	ny := int(o.scrollY / scrollPixelsPerNotch)
+	o.scrollX -= float64(nx * scrollPixelsPerNotch)
+	o.scrollY -= float64(ny * scrollPixelsPerNotch)
+	o.mu.Unlock()
 	if nx == 0 && ny == 0 {
 		return nil
 	}
-	return o.post(fmt.Sprintf("mouse=SCROLL(%d,%d)", nx, ny))
+	// Positive scrolls up there; Pob counts pixels downwards.
+	return o.post(fmt.Sprintf("mouse=SCROLL(%d,%d)", nx, -ny))
+}
+
+// carryScroll adds a scroll to what is still owed on its axis. Turning round
+// starts from nothing: what was owed the other way was never seen, and making
+// the new direction pay it back first would be a dead stretch at every turn.
+func carryScroll(owed float64, d int) float64 {
+	if (owed > 0 && d < 0) || (owed < 0 && d > 0) {
+		owed = 0
+	}
+	return owed + float64(d)
 }
 
 // typeText sends text as typing, with each newline as the ENTER key — a form or

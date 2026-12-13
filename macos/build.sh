@@ -175,16 +175,37 @@ cat > "$ENTITLEMENTS" << ENT
 ENT
 
 # ── code sign ────────────────────────────────────────────────────────────────
-# Prefer the first available Developer ID; fall back to ad-hoc (-).
-IDENTITY=$(security find-identity -v -p codesigning 2>/dev/null \
-  | grep -o '"Developer ID Application:[^"]*"' | head -1 | tr -d '"' || true)
+# A Developer ID when there is one. Without it, a build for this machine takes
+# an Apple Development certificate before it settles for ad-hoc (-): macOS
+# keeps an Accessibility or Screen Recording grant against the signature, and
+# an ad-hoc signature is the binary's own hash — new with every build, so every
+# install means granting both again. Signed with a certificate, the grant is
+# kept against the certificate and the bundle ID, and the next build still has
+# it. A release (POB_RELEASE=1, set by release.sh) never takes that
+# certificate: it is for this developer's machines, not for anyone else's.
+# POB_SIGN_IDENTITY names one outright.
+VALID_IDENTITIES=$(security find-identity -v -p codesigning 2>/dev/null | grep -v CSSMERR || true)
+IDENTITY="${POB_SIGN_IDENTITY:-}"
+IDENTITY_NAME=""
+if [[ -z "$IDENTITY" ]]; then
+  IDENTITY=$(echo "$VALID_IDENTITIES" \
+    | grep -o '"Developer ID Application:[^"]*"' | head -1 | tr -d '"' || true)
+fi
+if [[ -z "$IDENTITY" && "${POB_RELEASE:-0}" != "1" ]]; then
+  # By hash: two certificates can carry one name, a revoked one among them.
+  LINE=$(echo "$VALID_IDENTITIES" | grep '"Apple Development:' | head -1 || true)
+  if [[ -n "$LINE" ]]; then
+    IDENTITY=$(echo "$LINE" | awk '{print $2}')
+    IDENTITY_NAME=$(echo "$LINE" | grep -o '"[^"]*"' | tr -d '"')
+  fi
+fi
 
 if [[ -z "$IDENTITY" ]]; then
-  echo "No Developer ID found — using ad-hoc signature."
+  echo "No signing certificate found — using ad-hoc signature."
   IDENTITY="-"
 fi
 
-echo "Signing with: $IDENTITY"
+echo "Signing with: ${IDENTITY_NAME:-$IDENTITY}"
 # Sign the embedded Go binaries first, then the bundle.
 codesign --force --options runtime \
   --entitlements "$ENTITLEMENTS" \

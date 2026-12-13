@@ -153,6 +153,10 @@ final class PobInstance: NSObject, ObservableObject {
                 self?.carry.windowDidMove()
                 self?.saveWindowFrame()
                 self?.bridge.windowGeometryChanged()
+                // A child window follows its parent on its own; this is for
+                // the one time it does not, so a shadow that slipped is put
+                // back by the next move rather than left where it is.
+                self?.updateOuterShadow()
             },
             // The frame restyles itself as the window takes and gives up key,
             // which is exactly when the line under the toolbar shows.
