@@ -3,11 +3,11 @@
 # in their own window, driving a running Pob instance through its server.
 #
 #   ./keyboard.sh
-#   ./keyboard.sh -url http://192.168.1.40:8033/pb-3f9a
+#   ./keyboard.sh -url http://192.168.1.40:8033
 #
-# With no address it opens Settings… so the machine, port and instance id can
-# be typed in — or the whole line `pob status` prints pasted into the first
-# field, which fills all three.
+# With no address it opens Settings… so the machine and port can be typed in —
+# or the whole address `pob status` prints pasted into the first field, which
+# fills both.
 
 set -euo pipefail
 
@@ -42,5 +42,5 @@ if ! go build -o "$BIN" .; then
     exit 1
 fi
 
-# Pass arguments through, so `./keyboard.sh -url http://host:8033/pb-3f9a` works.
+# Pass arguments through, so `./keyboard.sh -url http://host:8033` works.
 exec "./$BIN" "$@"

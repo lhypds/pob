@@ -207,7 +207,7 @@ public sealed class IODialog : Window
     private void BuildPob()
     {
         _pobBox.Margin = new Thickness(0, 10, 0, 0);
-        _pobUrl.ToolTip = "http://192.168.1.41:8033/pb-a703";
+        _pobUrl.ToolTip = "http://192.168.1.41:8033";
         _probe.Click += (_, _) => Probe();
         _pobBox.Children.Add(Row("Address", Fill(_pobUrl, _probe)));
         _pobBox.Children.Add(Hint("The other machine's instance address — what its toolbar badge copies and `pob status` prints. Its frame is read from there and every click and key is sent there."));

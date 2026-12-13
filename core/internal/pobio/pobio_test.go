@@ -256,7 +256,7 @@ func TestOperatorAgainstAPob(t *testing.T) {
 	var got received
 	srv := httptest.NewServer(http.HandlerFunc(got.handler))
 	defer srv.Close()
-	op := newOperator(srv.URL+"/pb-aaaa", true, "gui", 1)
+	op := newOperator(srv.URL+"/api/control", true, "gui", 1)
 	op.setBounds(3000, 2000)
 	_ = op.moveTo(640, 400)
 	_ = op.drag(10, 5)
@@ -309,7 +309,7 @@ func TestConfigRoundTrip(t *testing.T) {
 		t.Fatalf("defaults = %+v, %v", cfg, err)
 	}
 	cfg.Mode = ModePob
-	cfg.Pob.URL = "http://10.0.0.2:8033/pb-a703"
+	cfg.Pob.URL = "http://10.0.0.2:8033"
 	cfg.Hardware.Input.Corners[2] = Point{0.95, 0.9}
 	if err := Save(dir, cfg); err != nil {
 		t.Fatal(err)
@@ -349,5 +349,22 @@ func TestValidate(t *testing.T) {
 	cfg.Mode = "sideways"
 	if err := cfg.Validate(); err == nil {
 		t.Error("an unknown mode validated")
+	}
+}
+
+// Whatever address of a Pob was pasted — a page's, an API path, or the
+// /pb-xxxx an older one ended in — comes down to the server's root.
+func TestPobBase(t *testing.T) {
+	for raw, want := range map[string]string{
+		"http://10.0.0.2:8033":            "http://10.0.0.2:8033",
+		"http://10.0.0.2:8033/":           "http://10.0.0.2:8033",
+		"http://10.0.0.2:8033/pb-a703":    "http://10.0.0.2:8033",
+		"http://10.0.0.2:8033/view":       "http://10.0.0.2:8033",
+		"http://10.0.0.2:8033/api/screen": "http://10.0.0.2:8033",
+		" https://desk.local/pb-a703/ ":   "https://desk.local",
+	} {
+		if got := pobBase(raw); got != want {
+			t.Errorf("pobBase(%q) = %q, want %q", raw, got, want)
+		}
 	}
 }

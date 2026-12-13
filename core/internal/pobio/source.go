@@ -523,7 +523,7 @@ func (u *urlSource) Close() {
 
 // --- another Pob -------------------------------------------------------------
 
-// pobSource reads another Pob's frame: a GET on its instance address, as a
+// pobSource reads another Pob's frame: a GET on its /api/screen, as a
 // full-size JPEG, which is the picture in that machine's own screenshot pixels
 // — the space its MOVE_TO takes, so what is read off this frame is sent back as
 // it is. Fetched on demand, since every frame costs that machine a capture.
@@ -537,7 +537,7 @@ type pobSource struct {
 }
 
 func openPob(target string) *pobSource {
-	return &pobSource{url: strings.TrimRight(target, "/"), client: &http.Client{Timeout: 10 * time.Second}}
+	return &pobSource{url: pobBase(target), client: &http.Client{Timeout: 10 * time.Second}}
 }
 
 func (p *pobSource) fetch(ctx context.Context) error {
@@ -549,7 +549,7 @@ func (p *pobSource) fetch(ctx context.Context) error {
 		return err
 	}
 	defer release()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.url+"/?format=jpeg&q=85", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.url+"/api/screen?format=jpeg&q=85", nil)
 	if err != nil {
 		return err
 	}
@@ -560,10 +560,10 @@ func (p *pobSource) fetch(ctx context.Context) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s answered %s — is it a Pob instance address?", p.url, resp.Status)
+		return fmt.Errorf("%s/api/screen answered %s — is it a Pob's address, http://<machine>:8033?", p.url, resp.Status)
 	}
 	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "image/") {
-		return fmt.Errorf("%s did not answer with a picture (%s) — the address should name the instance, http://<machine>:8033/pb-xxxx", p.url, ct)
+		return fmt.Errorf("%s/api/screen did not answer with a picture (%s) — the address should be a Pob's, http://<machine>:8033", p.url, ct)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
 	if err != nil {

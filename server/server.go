@@ -1,30 +1,28 @@
 // Package server is the Pob server: the HTTP surface a machine running Pob
 // answers on, reachable at
 //
-//	http://192.168.1.40:8033/pb-a703
+//	http://192.168.1.40:8033
 //
-// The API is the pico-hid board's, so its clients work against Pob unchanged:
-// the commands POSTed here are translated in command.go into the same cursor
-// and keyboard calls the MCP server makes. A GET at the same address answers
-// with what the machine looks like right now, as a PNG.
+// The API is under /api. The commands POSTed to /api/control are the pico-hid
+// board's, translated in command.go into the same cursor and keyboard calls
+// the MCP server makes; a GET on /api/screen answers with what the machine
+// looks like right now, as a PNG; /api/status is the instance's state.
 //
-// Three pages in public/ ride along, served from the same address so a phone on
-// the network needs nothing installed: control.html at /control — a text
+// Four pages in public/ ride along, served from the same address so a phone on
+// the network needs nothing installed: index.html at the root, which says what
+// is running here and where to find it, control.html at /control — a text
 // field, a keyboard-mirror button and a trackpad, the API's own client —
-// view.html at /view, which shows that PNG and turns a click on it back into
-// a command, and index.html at the bare root, which says what is running here
-// and where to find it (see router.go).
+// view.html at /view, which shows the screen and turns a click on it back into
+// a command, and menu.html at /menu, the toolbar (see router.go).
 //
 // The server starts with the instance, on the port in settings.json — the same
 // on every machine unless someone changes it, so the address can be typed from
-// memory. The instance id is kept in the path so an address that names it
-// stays valid, but the bare root is the same server: there is one instance to
-// reach (see router.go).
+// memory. One instance answers on a port, so the address needs no instance id
+// in it; /api/status says which instance it is.
 package server
 
 import (
 	_ "embed"
-	"fmt"
 	"net"
 	"net/http"
 	"strconv"
@@ -111,9 +109,8 @@ type Server struct {
 	io   IOControl
 }
 
-// New prepares the server. instance is the instance id, which is also a path
-// it answers on: "pb-a703" serves at "/pb-a703" as well as at "/". Nothing is
-// bound until Start.
+// New prepares the server. instance is the instance id, which /api/status
+// reports. Nothing is bound until Start.
 func New(instance string, target Target, logf func(string, ...any)) *Server {
 	if logf == nil {
 		logf = func(string, ...any) {}
@@ -159,10 +156,7 @@ func (s *Server) Start(port int) error {
 		}
 	}(s.server)
 
-	// Log the bare server root, which is the index a person opens. The
-	// instance-qualified operation routes remain available and URLs() keeps
-	// advertising them to API clients.
-	s.logf("Server: serving at %s", strings.Join(s.rootURLsLocked(), " "))
+	s.logf("Server: serving at %s", strings.Join(s.urlsLocked(), " "))
 	return nil
 }
 
@@ -217,9 +211,8 @@ func (s *Server) URL() string {
 }
 
 // URLs is every address the server can be reached at: one per network the
-// machine is on. Each names the instance in the path — the bare root is the
-// same server, but an address that says which machine it drives is the one
-// worth writing down, and it is what Pob Keyboard is given.
+// machine is on, each the server's root — "http://192.168.1.40:8033" — with no
+// slash after it, so a page or an API path is appended as it is written.
 func (s *Server) URLs() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -232,20 +225,7 @@ func (s *Server) urlsLocked() []string {
 	}
 	var urls []string
 	for _, ip := range Addresses() {
-		urls = append(urls, fmt.Sprintf("http://%s/%s",
-			net.JoinHostPort(ip.String(), strconv.Itoa(s.port)), s.instance))
-	}
-	return urls
-}
-
-func (s *Server) rootURLsLocked() []string {
-	if !s.running {
-		return nil
-	}
-	var urls []string
-	for _, ip := range Addresses() {
-		urls = append(urls, fmt.Sprintf("http://%s/",
-			net.JoinHostPort(ip.String(), strconv.Itoa(s.port))))
+		urls = append(urls, "http://"+net.JoinHostPort(ip.String(), strconv.Itoa(s.port)))
 	}
 	return urls
 }

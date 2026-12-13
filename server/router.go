@@ -7,82 +7,73 @@ import (
 	"strings"
 )
 
-// One instance runs, so one address is enough:
+// One instance runs behind one port, so the port is the machine and nothing in
+// the path has to say which one:
 //
-//	http://192.168.1.40:8033/pb-a703
+//	http://192.168.1.40:8033
 //
-// That address is the machine: GET is what it looks like right now, POST is a
-// command. Its pages hang off it — /control drives the machine, /view watches
-// it — and a path naming some other instance is a 404, since there is nothing
-// else here.
+// What a person opens sits at the top, and what a program calls sits under
+// /api — two things that are told apart by looking at the address:
 //
-// The bare root is not the machine. It is the index: what is running here, and
-// the machine's own address to go on with. Serving the frame there too would
-// mean the shortest address on the network answers with a picture of someone's
-// screen, which is not a thing to hand out by accident. A command POSTed to
-// the root still lands, though — that is a client that already has the
-// address, and it is the one thing that was ever documented as working there.
+//	GET  /                    the index: what is running here, and where to go
+//	GET  /control             drive it: text field, keyboard mirror, trackpad
+//	GET  /view                watch it, and click straight on it
+//	GET  /menu                the toolbar, as a page
+//	GET  /live.ts             the live video, while the stream is on
+//
+//	GET  /api/screen          what the machine looks like right now, as a PNG
+//	POST /api/control         one command: typing, keycode, mouse
+//	GET  /api/status          the instance's state, as JSON
+//	POST /api/menu/<action>   press a toolbar button
+//
+// The picture is under /api and never at a page's address: the shortest thing
+// to type on the network answers with the index, not with someone's screen.
 
-// known are the paths under the instance root, and also the only leading path
-// elements that are not an instance id — which is what lets /control be read
-// as this machine's control page rather than as a machine that isn't here.
-var known = map[string]bool{"control": true, "view": true, "menu": true, "status": true, "pob.js": true, streamPath: true}
-
-// nested are the two of them with paths of their own underneath: the menu's
-// buttons and the IO page's config and pictures.
-var nested = map[string]bool{"menu": true}
+const apiPrefix = "/api/"
 
 func (s *Server) route(w http.ResponseWriter, r *http.Request) {
-	head, rest := splitHead(r.URL.Path)
-	named := head == s.instance // the path said which machine it wants
-	if named {
-		head, rest = splitHead(rest)
-	} else if head != "" && !known[head] {
-		http.Error(w, "no instance "+head+" here", http.StatusNotFound)
+	path := r.URL.Path
+	if strings.HasPrefix(path, apiPrefix) {
+		s.routeAPI(w, r, strings.TrimPrefix(path, apiPrefix))
 		return
 	}
-	if (head != "" && !known[head]) || (rest != "" && rest != "/" && !nested[head]) {
-		http.NotFound(w, r)
-		return
+	// A page is the same page with a slash after it.
+	if len(path) > 1 {
+		path = strings.TrimSuffix(path, "/")
 	}
-
-	switch {
-	case head == "menu":
-		s.serveMenu(w, r, rest)
-	case head == "control":
+	switch path {
+	case "/":
+		serveAsset(w, r, "text/html; charset=utf-8", indexPage)
+	case "/control":
 		serveAsset(w, r, "text/html; charset=utf-8", controlPage)
-	case head == "view":
+	case "/view":
 		serveAsset(w, r, "text/html; charset=utf-8", viewPage)
-	case head == "pob.js":
-		// The pages ask for this relatively, so it is reached by whichever
-		// address they were — with the instance in the path or without it.
+	case "/menu":
+		serveAsset(w, r, "text/html; charset=utf-8", menuPage)
+	case "/pob.js":
 		serveAsset(w, r, "text/javascript; charset=utf-8", script)
-	case head == "status":
-		s.serveStatus(w, r)
-	case head == streamPath:
+	case "/" + streamPath:
 		// The live video, for VLC and the like — see stream.go.
 		s.serveStream(w, r)
-	case r.Method == http.MethodPost:
-		s.serveCommand(w, r)
-	case named:
-		s.serveFrame(w, r)
 	default:
-		serveAsset(w, r, "text/html; charset=utf-8", indexPage)
+		http.NotFound(w, r)
 	}
 }
 
-// splitHead takes the leading path element apart from the rest: "/pb-a703"
-// gives ("pb-a703", ""), and "/pb-a703/view" gives ("pb-a703", "/view").
-func splitHead(path string) (head, rest string) {
-	trimmed := strings.TrimPrefix(path, "/")
-	if trimmed == "" {
-		return "", ""
+func (s *Server) routeAPI(w http.ResponseWriter, r *http.Request, name string) {
+	name = strings.TrimSuffix(name, "/")
+	switch {
+	case name == "screen":
+		s.serveFrame(w, r)
+	case name == "control":
+		s.serveCommand(w, r)
+	case name == "status":
+		s.serveStatus(w, r)
+	case strings.HasPrefix(name, "menu/"):
+		s.serveMenu(w, r, strings.TrimPrefix(name, "menu/"))
+	default:
+		http.NotFound(w, r)
 	}
-	head, rest, found := strings.Cut(trimmed, "/")
-	if !found {
-		return head, ""
-	}
-	return head, "/" + rest
 }
 
 // isRead reports whether the request only wants to look. HEAD is the same
@@ -124,7 +115,7 @@ const (
 // serveFrame answers with what the machine looks like right now.
 func (s *Server) serveFrame(w http.ResponseWriter, r *http.Request) {
 	if !isRead(r) {
-		w.Header().Set("Allow", "GET, POST")
+		w.Header().Set("Allow", "GET")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
@@ -203,6 +194,11 @@ func clampParam(raw string, low, high int) int {
 }
 
 func (s *Server) serveCommand(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		http.Error(w, "method not allowed — POST a command", http.StatusMethodNotAllowed)
+		return
+	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxBody))
 	if err != nil {
 		http.Error(w, "cannot read command", http.StatusBadRequest)

@@ -921,7 +921,7 @@ void io_dialog_show(void) {
     // Pob.
     D->pob_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     GtkWidget *r = row(D->pob_box, "Address");
-    D->pob_url = entry(r, "http://192.168.1.41:8033/pb-a703", 0, TRUE);
+    D->pob_url = entry(r, "http://192.168.1.41:8033", 0, TRUE);
     D->probe_btn = gtk_button_new_with_label("Check");
     g_signal_connect(D->probe_btn, "clicked", G_CALLBACK(on_probe_clicked), NULL);
     gtk_box_pack_start(GTK_BOX(r), D->probe_btn, FALSE, FALSE, 0);

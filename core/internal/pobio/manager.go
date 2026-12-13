@@ -155,7 +155,7 @@ func (m *Manager) Set(cfg Config) error {
 
 // notSelf refuses a config whose frame would come from this very instance.
 // Loopback and this machine's own addresses on the Pob server's port are all
-// the same server, and so is any address naming this instance in its path.
+// the same server.
 func (m *Manager) notSelf(cfg Config) error {
 	var sources []string
 	switch cfg.Mode {
@@ -226,7 +226,7 @@ func (m *Manager) apply(cfg Config, save bool) error {
 		return nil
 	case ModePob:
 		src = openPob(cfg.Pob.URL)
-		op = newOperator(cfg.Pob.URL, true, cfg.Hardware.Output.CmdKey, 1)
+		op = newOperator(pobBase(cfg.Pob.URL)+"/api/control", true, cfg.Hardware.Output.CmdKey, 1)
 		m.logf("IO: pob %s", cfg.Pob.URL)
 	case ModeHardware:
 		in := cfg.Hardware.Input
@@ -451,17 +451,18 @@ func (m *Manager) Devices() ([]Device, error) {
 
 // Probe asks an address whether a Pob answers there, and with which instance.
 func (m *Manager) Probe(target string) (map[string]any, error) {
-	target = strings.TrimRight(strings.TrimSpace(target), "/")
+	target = strings.TrimSpace(target)
 	if err := checkURL(target); err != nil {
 		return nil, err
 	}
-	resp, err := m.client.Get(target + "/status")
+	target = pobBase(target)
+	resp, err := m.client.Get(target + "/api/status")
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s/status answered %s", target, resp.Status)
+		return nil, fmt.Errorf("%s/api/status answered %s", target, resp.Status)
 	}
 	var status map[string]any
 	if err := json.NewDecoder(resp.Body).Decode(&status); err != nil {
@@ -469,7 +470,7 @@ func (m *Manager) Probe(target string) (map[string]any, error) {
 	}
 	instance, _ := status["instance"].(string)
 	if instance == "" {
-		return nil, fmt.Errorf("%s is not a Pob instance address", target)
+		return nil, fmt.Errorf("%s is not a Pob's address", target)
 	}
 	return map[string]any{"instance": instance, "url": target}, nil
 }

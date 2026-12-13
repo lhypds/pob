@@ -434,9 +434,8 @@ struct InstanceContentView: View {
 
     /// The dashboard: the server's bare root, which answers with the index page
     /// — what is running here, and links on to the control and view pages. The
-    /// instance address the server reports names the machine in its path, and a
-    /// GET there is a picture of the screen rather than somewhere to land, so
-    /// the path is dropped and the origin is what gets handed out.
+    /// address the server reports is already that root; anything after the
+    /// origin is dropped all the same, so only the origin is ever handed out.
     private var dashboardURL: String? {
         guard let url = bridge.serverURL, var parts = URLComponents(string: url) else { return bridge.serverURL }
         parts.path = ""

@@ -10,16 +10,16 @@ import (
 
 // The menu page: every button on the Pob toolbar, on a page a phone can open —
 //
-//	http://192.168.1.40:8033/pb-a703/menu
+//	http://192.168.1.40:8033/menu
 //
 // so a Pob that is fullscreen, or on a machine across the room, is still driven
 // from its toolbar. Each button is one POST:
 //
-//	POST /pb-a703/menu/<action>            flips a toggle, or does the thing
-//	POST /pb-a703/menu/<action>  {"on": true}   sets a toggle, for a client that
-//	                                            would rather say than flip
+//	POST /api/menu/<action>                 flips a toggle, or does the thing
+//	POST /api/menu/<action>  {"on": true}   sets a toggle, for a client that
+//	                                        would rather say than flip
 //
-// and answers with the toolbar's state as JSON, the same block /status carries
+// and answers with the toolbar's state as JSON, the same block /api/status carries
 // as "ui". The actions are the buttons' names, in the toolbar's order: settings,
 // instance, logs, log, applog, macro, record, execute, target, crop, screenshot,
 // stream, clickthrough, lock, reset, fullscreen, menu. The buttons that open a
@@ -56,12 +56,12 @@ func (s *Server) currentMenu() Menu {
 	return s.menu
 }
 
-// serveMenu answers /menu and /menu/<action>. rest is what followed "menu" in
-// the path: "" or "/" for the page, "/<action>" for a button.
-func (s *Server) serveMenu(w http.ResponseWriter, r *http.Request, rest string) {
-	action := strings.Trim(rest, "/")
+// serveMenu answers /api/menu/<action>: one button, pressed. The page itself
+// is served by the router.
+func (s *Server) serveMenu(w http.ResponseWriter, r *http.Request, action string) {
+	action = strings.Trim(action, "/")
 	if action == "" {
-		serveAsset(w, r, "text/html; charset=utf-8", menuPage)
+		writeJSONError(w, http.StatusNotFound, "no such button")
 		return
 	}
 	menu := s.currentMenu()

@@ -70,7 +70,7 @@ func TestStreamOffAnswers503(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Stop()
-	resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/pb-test/live.ts", port))
+	resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/live.ts", port))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,14 +113,14 @@ func TestStreamEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasSuffix(url, "/pb-test/live.ts") {
+	if !strings.HasSuffix(url, "/live.ts") {
 		t.Errorf("url %q", url)
 	}
 	if again, err := s.StartStream(StreamConfig{}); err != nil || again != url {
 		t.Errorf("second start = %q, %v", again, err)
 	}
 
-	resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/pb-test/live.ts", port))
+	resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/live.ts", port))
 	if err != nil {
 		t.Fatal(err)
 	}

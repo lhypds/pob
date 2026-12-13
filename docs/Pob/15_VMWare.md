@@ -235,14 +235,14 @@ network running Pob, which is the whole point.
 ssh pobwin '%LOCALAPPDATA%\Programs\Pob\Helpers\pob.exe' status
 ```
 
-prints the address to use — `http://192.168.1.42:8033/` — and the instance ID,
-`pb-xxxx`, that the operation routes name. From there it is the ordinary
+prints the address to use — `http://192.168.1.42:8033`. From there it is the
+ordinary
 [Operation API](10_Operation%20API.md):
 
 ```
-curl -o now.png                        http://192.168.1.42:8033/pb-a703/
-curl -X POST --data 'typing=hello'     http://192.168.1.42:8033/pb-a703/
-curl -X POST --data 'mouse=CLICK(0,0)' http://192.168.1.42:8033/pb-a703/
+curl -o now.png                        http://192.168.1.42:8033/api/screen
+curl -X POST --data 'typing=hello'     http://192.168.1.42:8033/api/control
+curl -X POST --data 'mouse=CLICK(0,0)' http://192.168.1.42:8033/api/control
 ```
 
 Open that address on a phone for the [Web UI](12_Web%20UI.md), or

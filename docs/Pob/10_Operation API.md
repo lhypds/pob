@@ -11,61 +11,47 @@ that can send an HTTP request can move the pointer and type on the machine.
 replay a macro, stop a session — and is the `pob` CLI's private channel.)
 
 ```
-curl -X POST --data 'typing=hello'          http://192.168.1.40:8033/pb-a703/
-curl -X POST --data 'keycode=CTRL+c,CTRL+v' http://192.168.1.40:8033/pb-a703/
-curl -X POST --data 'mouse=MOVE(40,10)'     http://192.168.1.40:8033/pb-a703/
-curl -X POST --data 'mouse=CLICK(0,0)'      http://192.168.1.40:8033/pb-a703/
+curl -X POST --data 'typing=hello'          http://192.168.1.40:8033/api/control
+curl -X POST --data 'keycode=CTRL+c,CTRL+v' http://192.168.1.40:8033/api/control
+curl -X POST --data 'mouse=MOVE(40,10)'     http://192.168.1.40:8033/api/control
+curl -X POST --data 'mouse=CLICK(0,0)'      http://192.168.1.40:8033/api/control
 ```
 
 
-Endpoint
---------
+Endpoints
+---------
 
 ```
-http://<host>:<server_port>/<instance-id>/
+http://<host>:<server_port>/api/…
 ```
 
-`pob status` prints the machine's bare address — one line per network it is on
-— and its instance ID on the line above. The ID is the one in the toolbar, and
-since a machine keeps it for good the address is worth writing down.
-
-The bare root works for commands too — there is one instance to reach, so a
-POST to `http://192.168.1.40:8033/` lands the same way. It is served where it
-lands, never redirected, since most HTTP clients would turn a redirected POST
-into a GET and lose the keystroke.
-
-That address is the machine itself, so the method says what you want of it:
+`pob status` prints the machine's address — one line per network it is on.
+One instance answers on a port, so the address carries no instance ID.
 
 | Method | Path | What it answers |
 |--------|------|-----------------|
-| `POST` | `/<instance-id>/` | Runs a command — the rest of this page |
-| `GET` | `/<instance-id>/` | A PNG of what the machine looks like right now, virtual cursor included — or something cheaper, on request |
-| `GET` | `/<instance-id>/control` | The [Web UI](12_Web%20UI.md) control page — text field, keyboard mirror, trackpad |
-| `GET` | `/<instance-id>/view` | The [Web UI](12_Web%20UI.md) view page, which refetches that frame on a clock you can set |
-| `GET` | `/<instance-id>/menu` | The [Web UI](12_Web%20UI.md#menu) menu page: the toolbar, every button of it |
-| `POST` | `/<instance-id>/menu/<action>` | Presses a toolbar button — `lock`, `record`, `execute`, `screenshot`, … — flipping a toggle, or setting it with a body of `{"on": true}`. Answers with the toolbar's state |
-| `GET` | `/<instance-id>/status` | What is running here, as JSON — the same facts `pob status` prints |
-| `GET` | `/<instance-id>/pob.js` | The script both pages drive the machine with |
-| `GET` | `/` | The [Web UI](12_Web%20UI.md) index page: those facts, and the address above to go on with |
+| `POST` | `/api/control` | Runs a command — the rest of this page |
+| `GET` | `/api/screen` | A PNG of what the machine looks like right now, virtual cursor included — or something cheaper, on request |
+| `GET` | `/api/status` | What is running here, as JSON — the same facts `pob status` prints |
+| `POST` | `/api/menu/<action>` | Presses a toolbar button — `lock`, `record`, `execute`, `screenshot`, … — flipping a toggle, or setting it with a body of `{"on": true}`. Answers with the toolbar's state |
 
-The pages answer without the instance in the path as well —
-`http://192.168.1.40:8033/control` is the same page. A **GET** on the bare root
-is the one exception: it is the index, not the machine, so the shortest address
-on the network does not answer with a picture of someone's screen. Anything
-else under the address is a 404; nothing else is there.
+The pages a person opens are beside it, outside `/api` — `/` (the index),
+`/control`, `/view` and `/menu`; see [Web UI](12_Web%20UI.md). Anything else
+is a 404, and the wrong method on an address is a 405: a command sent
+anywhere but `/api/control` does nothing.
 
 The frame is a plain image, so watching the machine needs no more than an
 `<img>` — or a shell:
 
 ```
-curl -o now.png http://192.168.1.40:8033/pb-a703/
+curl -o now.png http://192.168.1.40:8033/api/screen
 ```
 
 
 Asking for a cheaper frame
 --------------------------
 
-That plain `GET` is a full-size PNG, which is the right frame to read: it is
+A plain `GET /api/screen` is a full-size PNG, which is the right frame to read: it is
 what the agent works from, and lossless is the only honest way to hand
 something the text on a screen. It is also the most expensive frame the
 machine can make — the slowest to encode by an order of magnitude, and the
@@ -80,7 +66,7 @@ Watching wants the opposite trade, and three query parameters make it:
 | `q` | JPEG quality, 1–100 | `70` |
 
 ```
-curl -o now.jpg 'http://192.168.1.40:8033/pb-a703/?format=jpeg&w=1280&q=70'
+curl -o now.jpg 'http://192.168.1.40:8033/api/screen?format=jpeg&w=1280&q=70'
 ```
 
 On a 2430×1584 window that is 58 KB against 329 KB, and about 50 ms against
@@ -111,8 +97,8 @@ so the address can be typed from memory.
 Commands
 --------
 
-The protocol is the pico-hid board's, so its clients work against Pob
-unchanged. One command per request body:
+The commands are the pico-hid board's, body for body — a client of the board
+needs only its address changed to `/api/control`. One command per request body:
 
 | Command | Form | Description |
 |---------|------|-------------|
@@ -132,8 +118,8 @@ Everything else acts wherever the cursor already is, so a click somewhere
 specific is two commands:
 
 ```
-curl -X POST --data 'mouse=MOVE_TO(640,400)' http://192.168.1.40:8033/pb-a703/
-curl -X POST --data 'mouse=CLICK(0,0)'       http://192.168.1.40:8033/pb-a703/
+curl -X POST --data 'mouse=MOVE_TO(640,400)' http://192.168.1.40:8033/api/control
+curl -X POST --data 'mouse=CLICK(0,0)'       http://192.168.1.40:8033/api/control
 ```
 
 A drag is the same idea with `PRESS` and `RELEASE` around it: press where it
@@ -148,7 +134,7 @@ held that long.
 
 ```
 curl -X POST --data 'drag=200,300,0;200,300,400;420,310,900;640,400,1300;640,400,1800' \
-     http://192.168.1.40:8033/pb-a703/
+     http://192.168.1.40:8033/api/control
 ```
 
 The button goes down at the first point and comes up at the last, and every
@@ -164,7 +150,7 @@ most a minute.
 An optional `seq=<token>&` prefix makes a retry safe to send twice:
 
 ```
-curl -X POST --data 'seq=42&typing=hello' http://192.168.1.40:8033/pb-a703/
+curl -X POST --data 'seq=42&typing=hello' http://192.168.1.40:8033/api/control
 ```
 
 

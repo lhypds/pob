@@ -235,21 +235,15 @@
     </main>
 
     <script>
-      // The index: what is running here, and where to go on with it. The bare
-      // root is deliberately not the machine itself — that address is one path
-      // element further along, and it is the one this page hands out.
+      // The index: what is running here, and where to go on with it — the
+      // pages a person opens, and the API a program calls under /api.
       const STATUS_MS = 3000;
 
       const $ = (id) => document.getElementById(id);
       const yesNo = (v) => (v ? "yes" : "no");
 
-      // What is where, given the instance id. Built from this page's own
-      // origin, so whatever host and port got here is what gets handed on.
-      //
-      // The same address twice under Endpoints, once per method: a GET there
-      // is a picture of the machine and a POST is a command to it, and those
-      // are two different things to know about, not one row with two words in
-      // front of it.
+      // What is where. Built from this page's own origin, so whatever host and
+      // port got here is what gets handed on.
       function pages(machine) {
         return [
           [machine + "/control", "drive it: type, keyboard, trackpad"],
@@ -260,9 +254,9 @@
 
       function endpoints(machine) {
         return [
-          ["GET", machine, "a PNG of the machine as it is right now"],
-          ["POST", machine, "one command, as text/plain — typing, keycode, mouse"],
-          ["GET", machine + "/status", "everything on this page, as JSON"],
+          ["GET", machine + "/api/screen", "a PNG of the machine as it is right now"],
+          ["POST", machine + "/api/control", "one command, as text/plain — typing, keycode, mouse"],
+          ["GET", machine + "/api/status", "everything on this page, as JSON"],
         ];
       }
 
@@ -296,7 +290,7 @@
         // Only rebuild the lists when they have actually changed: one of them
         // is links, and relaying them under a hovering finger every few
         // seconds would be its own small annoyance.
-        const machine = location.origin + "/" + status.instance;
+        const machine = location.origin;
         if (machine !== listed) {
           listed = machine;
           $("pages").innerHTML = pages(machine)
@@ -339,7 +333,7 @@
 
       async function refresh() {
         try {
-          const resp = await fetch("status", { cache: "no-store" });
+          const resp = await fetch("api/status", { cache: "no-store" });
           if (!resp.ok) throw new Error(resp.status);
           fill(await resp.json());
         } catch {

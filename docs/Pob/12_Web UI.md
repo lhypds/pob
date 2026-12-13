@@ -7,14 +7,14 @@ network can drive it and a spare screen can watch it with nothing installed on
 either.
 
 ```
-http://192.168.1.40:8033                    what is running here
-http://192.168.1.40:8033/pb-a703/control    drive the machine
-http://192.168.1.40:8033/pb-a703/view       watch it
-http://192.168.1.40:8033/pb-a703/menu       press the toolbar
+http://192.168.1.40:8033            what is running here
+http://192.168.1.40:8033/control    drive the machine
+http://192.168.1.40:8033/view       watch it
+http://192.168.1.40:8033/menu       press the toolbar
 ```
 
-Since one instance runs, the last three answer without the instance in the path
-as well — `http://192.168.1.40:8033/control`.
+The pages are for people; what they call is the API under `/api` (see
+[Pob Server](09_Server.md)).
 
 
 Index
@@ -26,9 +26,9 @@ The page for when all you remember is the machine. Three boxes:
   whether a session is executing, whether recording is on, the MCP server, and
   the port this one is on.
 - **Pages** — the control, view and menu pages, as links to follow.
-- **Endpoints** — what to call rather than visit. The machine's address appears
-  twice, once per method, since a `GET` there is a picture of it and a `POST`
-  is a command to it. One click selects a whole address to copy.
+- **Endpoints** — what to call rather than visit: `GET /api/screen` for a
+  picture of the machine, `POST /api/control` for a command to it, and
+  `GET /api/status`. One click selects a whole address to copy.
 
 It rereads the status every few seconds, so it can be left open on a spare
 screen as a summary of the instance.
@@ -113,7 +113,7 @@ type at it is the other half of the same thing.
 
 How often the picture refreshes is not on the page. It is `webui_view_fps` in
 [settings.json](06_Settings.md) — 5 a second by default, 0.1 to 30 — read off
-`/status` when the page loads. Every frame is a screen capture on the machine
+`/api/status` when the page loads. Every frame is a screen capture on the machine
 being watched, so the rate belongs to that machine rather than to whoever last
 opened the page on a phone.
 
@@ -156,16 +156,16 @@ Menu
 
 The toolbar as a page: every button on the Pob window, in the same order, each
 one a row — icon, name, what it does, and for the toggles the state they are
-in, filled in when on. Pressing one is a `POST` to `menu/<action>`:
+in, filled in when on. Pressing one is a `POST` to `/api/menu/<action>`:
 
 ```
-curl -X POST http://192.168.1.40:8033/pb-a703/menu/lock
-curl -X POST --data '{"on": false}' http://192.168.1.40:8033/pb-a703/menu/clickthrough
+curl -X POST http://192.168.1.40:8033/api/menu/lock
+curl -X POST --data '{"on": false}' http://192.168.1.40:8033/api/menu/clickthrough
 ```
 
 With no body a toggle flips; `{"on": true}` or `{"on": false}` says which way,
 for a client that would rather say than flip. The answer is the toolbar's
-state as JSON, which `/status` carries too as `ui`. The actions are the
+state as JSON, which `/api/status` carries too as `ui`. The actions are the
 buttons' names: `settings`, `instance`, `logs`, `log`, `applog`, `macro`,
 `record`, `execute` (stop, when it is running), `target`, `crop`,
 `screenshot`, `stream`, `clickthrough`, `lock`, `reset`, `fullscreen` and
@@ -202,8 +202,8 @@ behaved differently depending on which page it was on would be two trackpads.
 What is left in each page is its own: fitting the pad around the soft keyboard
 in one, the frame and the pointing straight at it in the other.
 
-Neither page is rendered by the server; both read from it. `GET /status` for
-the facts, `GET /<instance-id>/` for the frame — plain enough to build another
+Neither page is rendered by the server; both read from it. `GET /api/status` for
+the facts, `GET /api/screen` for the frame — plain enough to build another
 client on.
 
 

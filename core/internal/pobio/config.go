@@ -198,7 +198,7 @@ func (c Config) Validate() error {
 		return nil
 	case ModePob:
 		if c.Pob.URL == "" {
-			return errors.New("the Pob address is empty — http://<machine>:8033/pb-xxxx")
+			return errors.New("the Pob address is empty — http://<machine>:8033")
 		}
 		return checkURL(c.Pob.URL)
 	case ModeHardware:
@@ -235,6 +235,20 @@ func (c Config) Validate() error {
 	default:
 		return fmt.Errorf("unknown mode %q: local, pob or hardware", c.Mode)
 	}
+}
+
+// pobBase reduces whatever address of a Pob was typed or pasted to the
+// server's root — "http://192.168.1.41:8033" — which is what its API paths are
+// appended to. Anything after the port is dropped: a page's address copied out
+// of a browser (/view), an API path, or the /pb-xxxx an older Pob's address
+// ended in, which a saved io.json may still carry.
+func pobBase(raw string) string {
+	raw = strings.TrimSpace(raw)
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return strings.TrimRight(raw, "/")
+	}
+	return u.Scheme + "://" + u.Host
 }
 
 func checkURL(raw string) error {

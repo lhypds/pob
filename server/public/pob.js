@@ -28,12 +28,11 @@
   // keepalive fetches.
   const TOUCH_ONLY = matchMedia("(hover: none) and (pointer: coarse)").matches;
 
-  // Commands go to the instance root, which is the page's own path with its
-  // name taken off: the root is where the machine takes commands, and the path
-  // leading to it is what names the instance. Reading it off the location
-  // rather than baking it in means the same page works however it was reached
-  // — by name, by address, or through the bare root.
-  const ENDPOINT = location.pathname.replace(/\/(control|view)\/?$/, "/");
+  // The API sits under /api beside the pages: /api/control takes the commands,
+  // /api/screen is the picture, /api/status the machine's state. Read off the
+  // page's own location rather than baked in as "/api/", so the same page
+  // works behind a proxy that serves it under a prefix.
+  const API = location.pathname.replace(/\/(control|view)\/?$/, "/") + "api/";
 
   let inFlight = false;
   const queue = []; // discrete commands, delivered in order and never dropped
@@ -67,7 +66,7 @@
     if (typeof AbortSignal !== "undefined" && AbortSignal.timeout) {
       opts.signal = AbortSignal.timeout(SEND_TIMEOUT_MS);
     }
-    return fetch(ENDPOINT, opts).then(
+    return fetch(API + "control", opts).then(
       () => true,
       () => false,
     );
@@ -610,7 +609,7 @@
   }
 
   window.Pob = {
-    ENDPOINT,
+    API,
     TOUCH_ONLY,
     enqueue,
     enqueueTyping,

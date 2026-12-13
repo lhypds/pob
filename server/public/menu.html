@@ -228,11 +228,11 @@
     <script>
       // The Pob toolbar as a page. Every button here is one on the window's
       // toolbar, in the same order, and pressing one is a POST to
-      // menu/<action>; the state of the toggles comes off /status every couple
-      // of seconds, and off the answer to each press.
+      // api/menu/<action>; the state of the toggles comes off api/status every
+      // couple of seconds, and off the answer to each press.
       //
-      // Reached as /menu or /pb-xxxx/menu, so everything is fetched relatively:
-      // "menu/lock" resolves under whichever address got here.
+      // Everything is fetched relatively to where this page was reached, so it
+      // still works behind a proxy that serves it under a prefix.
       const STATUS_MS = 2000;
       const BASE = location.pathname.replace(/\/menu\/?$/, "/");
 
@@ -289,7 +289,7 @@
         const btn = rows.get(action);
         btn.disabled = true;
         try {
-          const resp = await fetch(BASE + "menu/" + action, { method: "POST" });
+          const resp = await fetch(BASE + "api/menu/" + action, { method: "POST" });
           const body = await resp.json().catch(() => ({}));
           if (!resp.ok) throw new Error(body.error || resp.status);
           paint(body, lastStatus);
@@ -335,7 +335,7 @@
 
       async function refresh() {
         try {
-          const resp = await fetch(BASE + "status", { cache: "no-store" });
+          const resp = await fetch(BASE + "api/status", { cache: "no-store" });
           if (!resp.ok) throw new Error(resp.status);
           const status = await resp.json();
           lastStatus = status;

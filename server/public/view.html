@@ -115,7 +115,7 @@
       /* The bottom row: the pointing switch on its own at the left, then the
          text field and its two buttons — the same three controls as the
          control page. How often the picture refreshes is not among them; that
-         is a machine setting, read off /status. */
+         is a machine setting, read off /api/status. */
       #text-input {
         flex: 1;
         min-width: 0;
@@ -257,11 +257,11 @@
     </main>
     <script src="pob.js"></script>
     <script>
-      // The machine, in a picture you can click on. Each frame is a GET on the
-      // instance root — the same address the commands go to — asked for as a
+      // The machine, in a picture you can click on. Each frame is a GET on
+      // /api/screen, asked for as a
       // JPEG no wider than the box it is about to be drawn in, since this page
       // is watching the machine rather than reading it. That is most of what
-      // makes a watchable rate possible: the bare address still answers with
+      // makes a watchable rate possible: asked with no parameters it answers with
       // the full-size PNG the agent works from, and that one costs an order of
       // magnitude more to make and to send.
       //
@@ -284,7 +284,7 @@
       // at it is the other half of the same thing.
       //
       // How often it refetches is "webui_view_fps" in settings.json, read off
-      // /status when the page loads. It is the machine's setting and not this
+      // /api/status when the page loads. It is the machine's setting and not this
       // page's, because the cost of a high rate is paid on the machine — every
       // frame is a screen capture there — so the number belongs where that is
       // known, not with whoever last opened the page. These three have to
@@ -380,7 +380,7 @@
         // from its own copy, and one stale frame is this page's whole point
         // missed.
         params.set("t", String(Date.now()));
-        return Pob.ENDPOINT + "?" + params;
+        return Pob.API + "screen?" + params;
       }
 
       async function tick() {
@@ -460,7 +460,7 @@
       // the default rate is the right thing to keep trying at.
       (async () => {
         try {
-          const resp = await fetch(Pob.ENDPOINT + "status", { cache: "no-store" });
+          const resp = await fetch(Pob.API + "status", { cache: "no-store" });
           if (!resp.ok) return;
           const { view_fps: fps } = await resp.json();
           if (fps > 0) setFPS(fps);

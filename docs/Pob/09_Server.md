@@ -6,17 +6,14 @@ Every instance runs a server, started with it — and since a machine runs one
 instance, a machine has one address:
 
 ```
-http://192.168.1.40:8033/pb-a703
+http://192.168.1.40:8033
 ```
 
-The instance ID is the one in the toolbar, and since a machine keeps it for
-good the address is worth writing down.
-
-`http://192.168.1.40:8033/`, the same address without the instance, opens the
-index: what is running here, and this address to go on with. That is what `pob
-status` prints — one line per network the machine is on — and what clicking the
-instance badge in the toolbar copies. It is the one to hand to a phone, since
-everything else is a click away from it.
+That is the whole of it: one instance answers on a port, so nothing in the
+path has to say which. Opening it gives the index: what is running here, and
+where to go on. It is what `pob status` prints — one line per network the
+machine is on — and what clicking the instance badge in the toolbar copies. It
+is the one to hand to a phone, since everything else is a click away from it.
 
 The port is yours to set: `server_port` in `settings.json`, or
 `POB_SERVER_PORT` in the environment. It is the same on every machine unless
@@ -45,62 +42,57 @@ That is the point of it — but it is also why `"server": false` in
 What it serves
 --------------
 
-The address that names the instance **is** the machine, and the method says
-what you want of it:
+Two kinds of thing, told apart by the address: what a program calls is under
+`/api`, and what a person opens is at the top.
 
-- **POST** — a command, as `text/plain`, which makes driving the machine
-  scriptable:
-
-```
-curl -X POST --data 'typing=hello'      http://192.168.1.40:8033/pb-a703/
-curl -X POST --data 'mouse=CLICK(0,0)'  http://192.168.1.40:8033/pb-a703/
-```
-
-- **GET** — a PNG of what the machine looks like right now, cursor included:
+| Method | Path | What it is |
+|--------|------|------------|
+| `GET` | `/api/screen` | A PNG of what the machine looks like right now, cursor included |
+| `POST` | `/api/control` | One command, as `text/plain` — typing, keycode, mouse |
+| `GET` | `/api/status` | The instance's state, as JSON |
+| `POST` | `/api/menu/<action>` | Presses a toolbar button |
 
 ```
-curl -o now.png                         http://192.168.1.40:8033/pb-a703/
+curl -o now.png                         http://192.168.1.40:8033/api/screen
+curl -X POST --data 'typing=hello'      http://192.168.1.40:8033/api/control
+curl -X POST --data 'mouse=CLICK(0,0)'  http://192.168.1.40:8033/api/control
+curl                                    http://192.168.1.40:8033/api/status
 ```
 
-  A full-size PNG is the frame to *read* and the most expensive one to make.
-  For watching, `?format=jpeg&w=1280&q=70` asks for a JPEG no wider than
-  1280 px — around a fifth of the bytes and an eighth of the time, which is
-  what makes a watchable frame rate possible. See
-  [Operation API](10_Operation%20API.md#asking-for-a-cheaper-frame).
+A full-size PNG is the frame to *read* and the most expensive one to make. For
+watching, `/api/screen?format=jpeg&w=1280&q=70` asks for a JPEG no wider than
+1280 px — around a fifth of the bytes and an eighth of the time, which is what
+makes a watchable frame rate possible. See
+[Operation API](10_Operation%20API.md#asking-for-a-cheaper-frame).
 
-Five pages sit around it, all part of the [Web UI](12_Web%20UI.md):
+`/api/status` carries the index page's own facts — instance, root, psl,
+session, MCP, server — with the toolbar's state as `ui` and the IO's as `io`.
 
-- **`/`** — the index. What is running here — instance, root, psl, session,
-  MCP, server — and the machine's own address to go on with. The bare root is
-  deliberately *not* the machine: the shortest address on the network should
-  not answer with a picture of someone's screen.
-- **`/pb-a703/control`** — the remote control page for a phone or any other
-  browser on the network: text field, keyboard mirror, trackpad.
-- **`/pb-a703/view`** — the frame above, refetched at a rate you can set, with
-  a text field under it. Clicking on the picture clicks on the machine.
-- **`/pb-a703/menu`** — the toolbar, every button of it, as a page. A `POST`
-  to `/pb-a703/menu/<action>` presses one — `lock`, `record`, `execute`,
-  `screenshot`, `fullscreen`, … — and answers with the toolbar's state.
+Four pages sit beside it, all part of the [Web UI](12_Web%20UI.md):
 
-`/pb-a703/live.ts` is the live video stream — MPEG-TS for VLC and other
-players — while the toolbar's [Stream](17_Stream.md) button has it on, and a
-503 while it is off.
+- **`/`** — the index. What is running here, and links to the rest. The root is
+  deliberately a page and not the picture: the shortest address on the network
+  should not answer with someone's screen.
+- **`/control`** — the remote control page for a phone or any other browser on
+  the network: text field, keyboard mirror, trackpad.
+- **`/view`** — the screen, refetched at a set rate, with a text field under
+  it. Clicking on the picture clicks on the machine.
+- **`/menu`** — the toolbar, every button of it, as a page. Each button is a
+  `POST` to `/api/menu/<action>` — `lock`, `record`, `execute`, `screenshot`,
+  `fullscreen`, … — which answers with the toolbar's state.
 
-`/status` answers with the index page's own facts as JSON, for anything that
-would rather read them than look at them — with the toolbar's state as `ui`
-and the IO's as `io`.
+`/live.ts` is the live video stream — MPEG-TS for VLC and other players —
+while the toolbar's [Stream](17_Stream.md) button has it on, and a 503 while
+it is off.
 
-Since each server fronts one instance, the pages answer without the instance in the path
-as well: `http://192.168.1.40:8033/control` reaches the same page. So does a
-command POSTed to the bare root — that is a client that already has the
-address, and it has always worked.
+Anything else is a 404, and so is a method an address does not take: a command
+is only ever a `POST` to `/api/control`.
 
 The address is also what another Pob is pointed at to drive this machine as
-its own — the Pob mode of [IO](18_IO.md), which reads the frame with the `GET`
-and sends every click with the `POST`.
+its own — the Pob mode of [IO](18_IO.md), which reads the frame from
+`/api/screen` and sends every click to `/api/control`.
 
-The protocol is the pico-hid board's, so its clients work against Pob
-unchanged. The full command grammar is in
+The commands are the pico-hid board's, body for body. The full grammar is in
 **[Operation API](10_Operation%20API.md)**.
 
 

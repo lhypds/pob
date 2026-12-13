@@ -3,7 +3,7 @@ package server
 // The stream: what the Pob window frames, as live H.264 video any number of
 // players can open at once —
 //
-//	http://192.168.1.40:8033/pb-a703/live.ts
+//	http://192.168.1.40:8033/live.ts
 //
 // pasted into VLC's "Open Network Stream". The /view page is a picture
 // refetched a few times a second, which is what a browser can show without

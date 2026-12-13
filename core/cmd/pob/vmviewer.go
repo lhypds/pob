@@ -9,7 +9,6 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"html"
 	"io"
@@ -76,9 +75,8 @@ func parseViewerPort(raw string) int {
 // viewerTarget is one VM the page drives: its name, and where its Pob server
 // answers on this machine.
 type viewerTarget struct {
-	name     string
-	instance string
-	base     string // http://127.0.0.1:<web port>
+	name string
+	base string // http://127.0.0.1:<web port>
 }
 
 func cmdVMViewer(root string, opts vmViewerOptions) {
@@ -126,7 +124,7 @@ func vmViewerTargets(root string, vms []msbVM, opts vmViewerOptions) []viewerTar
 		if !vm.Running || port == 0 {
 			return viewerTarget{}, false
 		}
-		return viewerTarget{name: vm.Name, instance: vm.Instance, base: fmt.Sprintf("http://127.0.0.1:%d", port)}, true
+		return viewerTarget{name: vm.Name, base: fmt.Sprintf("http://127.0.0.1:%d", port)}, true
 	}
 
 	if len(opts.names) > 0 {
@@ -204,36 +202,33 @@ func vmViewerTargets(root string, vms []msbVM, opts vmViewerOptions) []viewerTar
 }
 
 // viewerProxy serves the view page and stands in for the machine behind it.
-// A GET — the frames, /status, the stream — goes to the VM on screen (the
-// first, until a name on the page is clicked); a POST is a command, and goes
-// to every one.
+// A GET — the frames at /api/screen, /api/status, the stream — goes to the VM
+// on screen (the first, until a name on the page is clicked); a command, POSTed
+// to /api/control, goes to every one.
 type viewerProxy struct {
 	targets []viewerTarget
 	page    []byte
 	views   []*httputil.ReverseProxy // one per target, for the GETs
 	client  *http.Client
 
-	mu        sync.Mutex
-	shown     int             // which target is on screen
-	instances []string        // each VM's instance id, asked of it once
-	down      map[string]bool // which VMs the last command failed on, to say so once
+	mu    sync.Mutex
+	shown int             // which target is on screen
+	down  map[string]bool // which VMs the last command failed on, to say so once
 }
 
 func newViewerProxy(targets []viewerTarget) *viewerProxy {
 	p := &viewerProxy{
-		targets:   targets,
-		page:      viewerPage(targets),
-		client:    &http.Client{Timeout: 5 * time.Second},
-		instances: make([]string, len(targets)),
-		down:      map[string]bool{},
+		targets: targets,
+		page:    viewerPage(targets),
+		client:  &http.Client{Timeout: 5 * time.Second},
+		down:    map[string]bool{},
 	}
-	for i, t := range targets {
+	for _, t := range targets {
 		u, _ := url.Parse(t.base)
 		view := httputil.NewSingleHostReverseProxy(u)
 		// The stream is sent as it is made; buffering it would be no stream.
 		view.FlushInterval = -1
 		p.views = append(p.views, view)
-		p.instances[i] = t.instance
 	}
 	return p
 }
@@ -241,23 +236,16 @@ func newViewerProxy(targets []viewerTarget) *viewerProxy {
 func (p *viewerProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimSuffix(r.URL.Path, "/")
 	switch {
-	case r.Method == http.MethodPost:
+	case path == "/api/control" && r.Method == http.MethodPost:
 		p.broadcast(w, r)
 	case path == "/pob.js":
 		serveViewerAsset(w, "text/javascript; charset=utf-8", server.Script())
-	case path == "/view" || (path == "" && r.URL.RawQuery == ""):
+	case path == "/view" || path == "":
 		serveViewerAsset(w, "text/html; charset=utf-8", p.page)
 	case path == "/show":
 		p.show(w, r)
-	case path == "":
-		// A frame. The instance answers its frames at its own id, and its
-		// bare root with the index page, so the id goes into the path.
-		i := p.shownIndex()
-		if id := p.instanceOf(i); id != "" {
-			r.URL.Path = "/" + id
-		}
-		p.views[i].ServeHTTP(w, r)
 	default:
+		// The frames, the status, the stream: the VM on screen answers.
 		p.views[p.shownIndex()].ServeHTTP(w, r)
 	}
 }
@@ -292,31 +280,6 @@ func (p *viewerProxy) show(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// instanceOf is the id a VM's Pob runs as — what its frames are answered at.
-// The record kept at launch usually has it; if not, /status does.
-func (p *viewerProxy) instanceOf(i int) string {
-	p.mu.Lock()
-	id := p.instances[i]
-	p.mu.Unlock()
-	if id != "" {
-		return id
-	}
-	resp, err := p.client.Get(p.targets[i].base + "/status")
-	if err != nil {
-		return ""
-	}
-	defer resp.Body.Close()
-	var status struct {
-		Instance string `json:"instance"`
-	}
-	if json.NewDecoder(resp.Body).Decode(&status) == nil && status.Instance != "" {
-		p.mu.Lock()
-		p.instances[i] = status.Instance
-		p.mu.Unlock()
-	}
-	return status.Instance
-}
-
 // broadcast sends one command to every VM at once and answers when all have
 // answered: the page sends its next command on this reply, so waiting for the
 // slowest is what keeps each VM's commands in the order they were made. The
@@ -334,7 +297,7 @@ func (p *viewerProxy) broadcast(w http.ResponseWriter, r *http.Request) {
 		wg.Add(1)
 		go func(i int, t viewerTarget) {
 			defer wg.Done()
-			resp, err := p.client.Post(t.base+"/", "text/plain; charset=utf-8", bytes.NewReader(body))
+			resp, err := p.client.Post(t.base+"/api/control", "text/plain; charset=utf-8", bytes.NewReader(body))
 			if err == nil {
 				_, _ = io.Copy(io.Discard, resp.Body)
 				resp.Body.Close()

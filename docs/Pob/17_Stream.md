@@ -6,7 +6,7 @@ number of players can open at once — VLC on another machine, a TV, a second
 screen:
 
 ```
-http://192.168.1.40:8033/pb-a703/live.ts
+http://192.168.1.40:8033/live.ts
 ```
 
 Pressing it copies that address and turns the button red; in VLC it goes in
@@ -22,7 +22,7 @@ pob stream stop     # stop it
 ```
 
 The [index page](12_Web%20UI.md) shows the address while it runs, and
-`/status` lists it as `stream`.
+`/api/status` lists it as `stream`.
 
 
 What it shows

@@ -86,7 +86,7 @@ struct IOSettingsView: View {
     private var pobSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             row("Address") {
-                TextField("http://192.168.1.41:8033/pb-a703", text: $model.pobURL)
+                TextField("http://192.168.1.41:8033", text: $model.pobURL)
                     .textFieldStyle(.roundedBorder)
                     .font(.system(size: 12, design: .monospaced))
                 Button("Check") { model.probe() }

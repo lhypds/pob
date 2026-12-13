@@ -459,7 +459,7 @@ func cmdIO(inst *Instance, args []string) {
 		body = map[string]any{"mode": "local"}
 	case "pob":
 		if len(args) < 2 {
-			fail("pob io pob needs the other Pob's address: pob io pob http://192.168.1.41:8033/pb-a703")
+			fail("pob io pob needs the other Pob's address: pob io pob http://192.168.1.41:8033")
 		}
 		body = map[string]any{"mode": "pob", "pob": map[string]any{"url": args[1]}}
 	case "hardware":

@@ -6,7 +6,7 @@
 //
 // It is the pico-hid board's keyboard client pointed at Pob instead: the same
 // board, the same trackpad, the same wire protocol. Only the address differs —
-// Pob is reached at http://<machine>:<port>/<instance>, the address `pob
+// Pob is reached at http://<machine>:<port>, the address `pob
 // status` prints.
 //
 // The address is set under Settings… in the menu bar and remembered between
@@ -63,103 +63,54 @@ const (
 	appName          = "Pob Keyboard"
 	appID            = "dev.pob.keyboard"
 	prefInstanceHost = "instance-host"
-	prefInstanceID   = "instance-id"
 	prefPort         = "instance-port"
 	prefSpeed        = "pointer-speed"
 	prefTarget       = "target-os"
 )
 
-// Pob is addressed by the machine it runs on and the id of the instance
-// there:
+// Pob is addressed by the machine it runs on and the port its server is on:
 //
-//	http://192.168.1.40:8033/pb-a703
+//	http://192.168.1.40:8033
 //
-// A machine runs one instance and it keeps its id, so this address is worth
-// saving — it stays right across restarts. The id is the four hex digits the
-// app shows in its toolbar; `pob status` prints the whole address.
+// One instance answers on a port, so that is the whole address; `pob status`
+// prints it. Commands are POSTed to /api/control under it.
 const (
-	instanceIDPrefix = "pb-"
-	instanceIDHint   = "xxxx"
-	hostHint         = "192.168.1.40"
-	// An id is always this long: Pob builds it from two bytes of a fresh UID
-	// as lowercase hex.
-	instanceIDLength = 4
+	hostHint = "192.168.1.40"
 	// The port Pob is reached through, unless someone has changed server_port
 	// — which is why it is editable at all.
 	defaultPort = 8033
+	// Where the server takes commands.
+	controlPath = "/api/control"
 )
 
-// instanceURL is the address of an instance, or "" until enough of it is
-// known to be worth sending anything to.
-func instanceURL(host string, port int, id string) string {
+// instanceURL is the address commands are sent to, or "" until enough of it
+// is known to be worth sending anything to.
+func instanceURL(host string, port int) string {
 	host = strings.TrimSpace(host)
-	if id = normalizeInstanceID(id); host == "" || id == "" {
+	if host == "" {
 		return ""
 	}
-	return fmt.Sprintf("http://%s/%s%s/", net.JoinHostPort(host, strconv.Itoa(port)), instanceIDPrefix, id)
+	return "http://" + net.JoinHostPort(host, strconv.Itoa(port)) + controlPath
 }
 
-// splitAddress takes an address back apart into the three things the settings
+// splitAddress takes an address back apart into the two things the settings
 // ask for. What it can't read comes back empty, or as the default port — which
 // is what a half-typed field leaves behind.
-func splitAddress(address string) (host string, port int, id string) {
+func splitAddress(address string) (host string, port int) {
 	port = defaultPort
 	u, err := url.Parse(normalizeURL(address))
 	if err != nil {
-		return "", port, ""
+		return "", port
 	}
 	if p, err := strconv.Atoi(u.Port()); err == nil && p > 0 && p < 65536 {
 		port = p
 	}
-	return u.Hostname(), port, normalizeInstanceID(u.Path)
+	return u.Hostname(), port
 }
 
-// normalizeInstanceID reduces what was typed to an id an instance could
-// actually have: hex digits, lower case, and never more than four of them. It
-// tolerates a whole address being pasted in, since that is the obvious thing
-// to try.
-func normalizeInstanceID(s string) string {
-	var id strings.Builder
-	for _, r := range strings.ToLower(cleanInstanceID(s)) {
-		if id.Len() == instanceIDLength {
-			break
-		}
-		if (r >= '0' && r <= '9') || (r >= 'a' && r <= 'f') {
-			id.WriteRune(r)
-		}
-	}
-	return id.String()
-}
-
-// cleanInstanceID reduces whatever was typed or pasted to the id itself, so a
-// whole address pasted into the field still lands on the right instance. The
-// id is the last thing in an address, which is what makes this a matter of
-// taking the final path element.
-func cleanInstanceID(s string) string {
-	s = strings.TrimSpace(s)
-	s = strings.TrimSuffix(s, "/")
-	if i := strings.LastIndex(s, "/"); i >= 0 {
-		s = s[i+1:]
-	}
-	return strings.TrimPrefix(s, instanceIDPrefix)
-}
-
-// limitToInstanceID keeps an entry's text down to something an instance id
-// could be. Fyne's Entry has no length limit of its own, so over-long or
-// non-hex input is put back trimmed — which re-enters this handler once and
-// then settles.
-func limitToInstanceID(entry *widget.Entry, apply func(id string)) func(string) {
-	return func(s string) {
-		if id := normalizeInstanceID(s); id != s {
-			entry.SetText(id)
-			return
-		}
-		apply(s)
-	}
-}
-
-// limitToPort does the same for the port field: digits only, and never more
-// than a port number can be.
+// limitToPort keeps the port field to a port: digits only, and never more
+// than a port number can be. Fyne's Entry has no limit of its own, so other
+// input is put back trimmed — which re-enters this handler once and settles.
 func limitToPort(entry *widget.Entry, apply func(port int)) func(string) {
 	return func(s string) {
 		var digits strings.Builder
@@ -182,16 +133,16 @@ func limitToPort(entry *widget.Entry, apply func(port int)) func(string) {
 
 // limitToHost keeps the host field to a host. Pasting a whole address into it
 // is the obvious thing to do with the line `pob status` prints, so that is
-// taken apart and spread across all three fields rather than rejected.
-func limitToHost(entry *widget.Entry, apply func(host string), spread func(host string, port int, id string)) func(string) {
+// taken apart and spread across both fields rather than rejected.
+func limitToHost(entry *widget.Entry, apply func(host string), spread func(host string, port int)) func(string) {
 	return func(s string) {
 		if !strings.ContainsAny(s, "/ \t") {
 			apply(strings.TrimSpace(s))
 			return
 		}
-		host, port, id := splitAddress(s)
+		host, port := splitAddress(s)
 		entry.SetText(host)
-		spread(host, port, id)
+		spread(host, port)
 	}
 }
 
@@ -478,9 +429,11 @@ func (s *sender) post(body string) error {
 }
 
 // normalizeURL turns what someone is likely to have to hand —
-// "192.168.1.40:8033/pb-3f9a", "http://desktop:8033/pb-3f9a/" — into an
-// address the instance answers on. Commands are POSTed to the instance's own
-// path, which is the same endpoint the web UI's own page posts to.
+// "192.168.1.40:8033", "http://desktop:8033/view", an older address that still
+// ends in /pb-3f9a — into the address commands are POSTed to: the server's
+// /api/control, which is the same endpoint the web UI's own pages post to.
+// Whatever path came with it is dropped; the machine and the port are all an
+// address says.
 func normalizeURL(raw string) string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -493,10 +446,7 @@ func normalizeURL(raw string) string {
 	if err != nil || u.Host == "" {
 		return ""
 	}
-	if u.Path == "" {
-		u.Path = "/"
-	}
-	return u.String()
+	return u.Scheme + "://" + u.Host + controlPath
 }
 
 // ---------------------------------------------------------------------------
@@ -1320,8 +1270,6 @@ var scrollUnitsPerNotch = func() float32 {
 const (
 	minSpeed = 0.25
 	maxSpeed = 4
-	// Just the four hex digits an id is, and no room for more.
-	instanceIDWidth = 46
 	// Room for a five-digit port and no more.
 	portWidth = 56
 	// Wide enough for an IPv4 address, which is what usually goes here.
@@ -1605,7 +1553,7 @@ func firstNonEmpty(values ...string) string {
 // ---------------------------------------------------------------------------
 
 func main() {
-	urlFlag := flag.String("url", "", "instance address, e.g. http://192.168.1.40:8033/pb-3f9a")
+	urlFlag := flag.String("url", "", "Pob address, e.g. http://192.168.1.40:8033")
 	flag.Parse()
 
 	// A .env beside the app is read the same way Pob's own clients read theirs.
@@ -1627,14 +1575,13 @@ func main() {
 	prefs := a.Preferences()
 
 	// A flag or the environment gives the whole address at once; the settings
-	// keep its three parts separately, which is what makes each of them
+	// keep its two parts separately, which is what makes each of them
 	// editable on its own.
 	address := firstNonEmpty(*urlFlag, os.Getenv("POB_SERVER_URL"),
 		instanceURL(prefs.String(prefInstanceHost),
-			prefs.IntWithFallback(prefPort, defaultPort),
-			prefs.String(prefInstanceID)))
+			prefs.IntWithFallback(prefPort, defaultPort)))
 	configured := address != ""
-	host, port, instance := splitAddress(address)
+	host, port := splitAddress(address)
 	snd := newSender(normalizeURL(address))
 
 	// Which machine Pob is running on is anyone's guess, so start from the one
@@ -1650,7 +1597,7 @@ func main() {
 	keyboard := newKeyboardPanel(ui, pad)
 
 	settings := func() {
-		// The address is laid out as its three parts, spelled out in the order
+		// The address is laid out as its two parts, spelled out in the order
 		// they appear in it, so the field being edited is the one that reads
 		// where it sits in what gets typed into a browser.
 		//
@@ -1667,35 +1614,26 @@ func main() {
 			return entry
 		}
 
-		// All three fields feed the one address, so each rebuilds it from the set.
+		// Both fields feed the one address, so each rebuilds it from the set.
 		retarget := func() {
-			address = instanceURL(host, port, instance)
+			address = instanceURL(host, port)
 			snd.setURL(normalizeURL(address))
 		}
 
 		hostEntry := narrow(host, hostHint)
-		entry := narrow(instance, instanceIDHint)
 		portEntry := narrow(strconv.Itoa(port), strconv.Itoa(defaultPort))
 
 		hostEntry.OnChanged = limitToHost(hostEntry, func(h string) {
 			host = h
 			prefs.SetString(prefInstanceHost, h)
 			retarget()
-		}, func(h string, p int, id string) {
-			// A whole address was pasted in: fill the other two from it rather
-			// than leave them contradicting what was just typed.
-			host, port, instance = h, p, id
+		}, func(h string, p int) {
+			// A whole address was pasted in: fill the port from it rather
+			// than leave it contradicting what was just typed.
+			host, port = h, p
 			prefs.SetString(prefInstanceHost, h)
 			prefs.SetInt(prefPort, p)
-			prefs.SetString(prefInstanceID, id)
 			portEntry.SetText(strconv.Itoa(p))
-			entry.SetText(id)
-			retarget()
-		})
-
-		entry.OnChanged = limitToInstanceID(entry, func(id string) {
-			instance = id
-			prefs.SetString(prefInstanceID, id)
 			retarget()
 		})
 
@@ -1734,13 +1672,11 @@ func main() {
 		}
 
 		d := dialog.NewCustom("Settings", "Close", widget.NewForm(
-			widget.NewFormItem("Instance", container.NewHBox(
+			widget.NewFormItem("Address", container.NewHBox(
 				widget.NewLabel("http://"),
 				container.NewGridWrap(fyne.NewSize(hostWidth, hostEntry.MinSize().Height), hostEntry),
 				widget.NewLabel(":"),
 				container.NewGridWrap(fyne.NewSize(portWidth, portEntry.MinSize().Height), portEntry),
-				widget.NewLabel("/"+instanceIDPrefix),
-				container.NewGridWrap(fyne.NewSize(instanceIDWidth, entry.MinSize().Height), entry),
 			)),
 			widget.NewFormItem("Target", target),
 			// The slider takes the whole row, starting where the fields above it

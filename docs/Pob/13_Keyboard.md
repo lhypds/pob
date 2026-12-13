@@ -7,14 +7,12 @@ one window, for driving a machine running Pob from another computer.
 
 ```
 ./keyboard.sh
-./keyboard.sh -url http://192.168.1.40:8033/pb-3f9a
+./keyboard.sh -url http://192.168.1.40:8033
 ```
 
 With no address it opens Settings… straight away, laid out as the address
-itself — machine, port, instance ID — and remembered between runs. Pasting the
-address `pob status` prints into the first field fills the machine and the
-port; the instance ID is on that status's Instance line, and on the toolbar
-badge.
+itself — machine and port — and remembered between runs. Pasting the address
+`pob status` prints into the first field fills both.
 
 Keys pressed on your real keyboard are forwarded too while the window has
 focus, and light up the matching keycap. Modifier keys latch — click once for
@@ -24,7 +22,7 @@ gets sent, only how the keys either side of the space bar are labelled and
 ordered.
 
 It is the pico-hid board's keyboard client pointed at Pob instead: the same
-board, the same trackpad, the same wire protocol. Only the address differs.
+board, the same trackpad, the same commands — sent to Pob's `/api/control`.
 
 Building it needs a C compiler (the UI draws through OpenGL): `xcode-select
 --install` on macOS, `sudo apt install gcc libgl1-mesa-dev xorg-dev` on

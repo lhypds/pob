@@ -1141,9 +1141,8 @@ static gchar *server_url;
 
 // The dashboard: the server's bare root, which answers with the index page —
 // what is running here, and links on to the control and view pages. The
-// address the core reports names the machine in its path, and a GET there is a
-// picture of the screen rather than somewhere to land, so the path is dropped
-// and the origin is what gets handed out. Caller frees.
+// address the core reports is already that root; anything after the origin is
+// dropped all the same, so only the origin is ever handed out. Caller frees.
 static gchar *dashboard_url(void) {
     if (!server_url) return NULL;
     const char *scheme = strstr(server_url, "://");

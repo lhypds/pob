@@ -245,22 +245,6 @@ func TestDoubleClickAfterPress(t *testing.T) {
 	}
 }
 
-func TestSplitHead(t *testing.T) {
-	cases := []struct{ path, head, rest string }{
-		{"/", "", ""},
-		{"/pb-a703", "pb-a703", ""},
-		{"/pb-a703/", "pb-a703", "/"},
-		{"/pb-a703/view", "pb-a703", "/view"},
-		{"/pb-a703/control/x", "pb-a703", "/control/x"},
-	}
-	for _, c := range cases {
-		head, rest := splitHead(c.path)
-		if head != c.head || rest != c.rest {
-			t.Errorf("splitHead(%q) = %q, %q; want %q, %q", c.path, head, rest, c.head, c.rest)
-		}
-	}
-}
-
 // freePort takes a port the OS has just confirmed is free. Racy in principle,
 // but nothing else on a test machine is racing for it.
 func freePort(t *testing.T) int {
@@ -286,27 +270,18 @@ func serve(t *testing.T, target Target) string {
 	return fmt.Sprintf("http://127.0.0.1:%d", port)
 }
 
-// Each address answers with the one thing it names, and a page can be reached
-// with or without the instance in the path — an address written down before
-// and one typed from memory both arrive.
+// Each address answers with the one thing it names: pages at the top, the
+// API under /api.
 func TestEachAddressServesItsOwnThing(t *testing.T) {
 	base := serve(t, &fakeTarget{})
 	cases := []struct{ path, want string }{
-		// The address that names the instance is the machine itself, so what
-		// it answers with is a picture of it, not a page.
-		{"/pb-aaaa", "\x89PNG"},
-		{"/pb-aaaa/", "\x89PNG"},
+		{"/", `id="endpoints"`},
 		{"/control", `id="trackpad"`},
-		{"/pb-aaaa/control", `id="trackpad"`},
-		{"/pb-aaaa/control/", `id="trackpad"`},
+		{"/control/", `id="trackpad"`},
 		{"/view", `id="stage"`},
-		{"/pb-aaaa/view", `id="stage"`},
-		{"/status", `"instance":"pb-aaaa"`},
-		{"/pb-aaaa/status", `"instance":"pb-aaaa"`},
-		// The pages ask for their shared script relatively, so it has to
-		// answer under both spellings too.
 		{"/pob.js", "window.Pob"},
-		{"/pb-aaaa/pob.js", "window.Pob"},
+		{"/api/screen", "\x89PNG"},
+		{"/api/status", `"instance":"pb-aaaa"`},
 	}
 	for _, c := range cases {
 		if body := get(t, base+c.path); !bytes.Contains(body, []byte(c.want)) {
@@ -331,7 +306,7 @@ func TestBareRootIsTheIndexNotTheMachine(t *testing.T) {
 // A frame must be typed as one — an <img> is all that ever asks for it.
 func TestFrameIsAnImage(t *testing.T) {
 	base := serve(t, &fakeTarget{})
-	resp, err := http.Get(base + "/pb-aaaa")
+	resp, err := http.Get(base + "/api/screen")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -359,7 +334,7 @@ func TestStatusReportsTheInstanceAndTheServer(t *testing.T) {
 	defer server.Stop()
 
 	var got Status
-	body := get(t, fmt.Sprintf("http://127.0.0.1:%d/status", port))
+	body := get(t, fmt.Sprintf("http://127.0.0.1:%d/api/status", port))
 	if err := json.Unmarshal(body, &got); err != nil {
 		t.Fatal(err)
 	}
@@ -389,7 +364,7 @@ func TestStatusCarriesTheRateTheInstanceReports(t *testing.T) {
 	defer server.Stop()
 
 	var got Status
-	body := get(t, fmt.Sprintf("http://127.0.0.1:%d/status", port))
+	body := get(t, fmt.Sprintf("http://127.0.0.1:%d/api/status", port))
 	if err := json.Unmarshal(body, &got); err != nil {
 		t.Fatal(err)
 	}
@@ -403,7 +378,7 @@ func TestStatusCarriesTheRateTheInstanceReports(t *testing.T) {
 func TestWatchingDoesNotMarkTheServerActive(t *testing.T) {
 	target := &fakeTarget{}
 	base := serve(t, target)
-	get(t, base+"/pb-aaaa")
+	get(t, base+"/api/screen")
 	if want := []string{"capture png w=0 q=0"}; !reflect.DeepEqual(target.calls, want) {
 		t.Errorf("got %q, want %q", target.calls, want)
 	}
@@ -431,7 +406,7 @@ func TestFrameParameters(t *testing.T) {
 	for _, c := range cases {
 		target := &fakeTarget{}
 		base := serve(t, target)
-		resp, err := http.Get(base + "/pb-aaaa" + c.query)
+		resp, err := http.Get(base + "/api/screen" + c.query)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -457,7 +432,7 @@ func TestFrameParameters(t *testing.T) {
 // lands short by exactly however much the picture was shrunk.
 func TestFrameReportsItsSourceSize(t *testing.T) {
 	base := serve(t, &fakeTarget{})
-	resp, err := http.Get(base + "/pb-aaaa?format=jpeg&w=800")
+	resp, err := http.Get(base + "/api/screen?format=jpeg&w=800")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -470,12 +445,11 @@ func TestFrameReportsItsSourceSize(t *testing.T) {
 	}
 }
 
-// Nothing else is here, so a path naming another instance is a mistake worth
-// saying out loud rather than quietly serving this one — and so is a path
-// under this instance that names nothing.
+// The instance id is no longer part of any address, and a path that names
+// nothing is a mistake worth saying out loud.
 func TestUnknownPathsAreNotFound(t *testing.T) {
 	base := serve(t, &fakeTarget{})
-	for _, path := range []string{"/pb-bbbb/", "/favicon.ico", "/pb-aaaa/nope", "/pb-aaaa/view/x"} {
+	for _, path := range []string{"/pb-aaaa", "/pb-aaaa/view", "/favicon.ico", "/status", "/view/x", "/api", "/api/nope", "/api/screen/x"} {
 		resp, err := http.Get(base + path)
 		if err != nil {
 			t.Fatal(err)
@@ -487,32 +461,42 @@ func TestUnknownPathsAreNotFound(t *testing.T) {
 	}
 }
 
-// Only the root takes commands. The pages are pages, and a command posted to
-// one is a client that has the address wrong — worth saying so.
+// Only /api/control takes commands. The pages are pages, and a command posted
+// to one — or to the root — is a client that has the address wrong.
 func TestCommandOnAPageIsNotAllowed(t *testing.T) {
 	target := &fakeTarget{}
 	base := serve(t, target)
-	resp, err := http.Post(base+"/pb-aaaa/control", "text/plain", strings.NewReader("typing=hello"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusMethodNotAllowed {
-		t.Errorf("POST /pb-aaaa/control = %d, want 405", resp.StatusCode)
+	for _, path := range []string{"/", "/control", "/view", "/api/screen", "/api/status"} {
+		resp, err := http.Post(base+path, "text/plain", strings.NewReader("typing=hello"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusMethodNotAllowed {
+			t.Errorf("POST %s = %d, want 405", path, resp.StatusCode)
+		}
 	}
 	if len(target.calls) != 0 {
 		t.Errorf("the machine was driven anyway: %q", target.calls)
 	}
 }
 
-// A command posted to the bare root reaches the machine — served where it
-// lands, never redirected, since most clients would turn a redirected POST
-// into a GET and the keystroke would be lost on the way.
-func TestCommandAtRootReachesTheMachine(t *testing.T) {
+// A command posted to /api/control reaches the machine, and a GET there does
+// nothing.
+func TestCommandReachesTheMachine(t *testing.T) {
 	target := &fakeTarget{}
 	base := serve(t, target)
 
-	resp, err := http.Post(base+"/", "text/plain", strings.NewReader("typing=hello"))
+	resp, err := http.Get(base + "/api/control")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusMethodNotAllowed || len(target.calls) != 0 {
+		t.Errorf("GET /api/control = %d, calls %q; want 405 and none", resp.StatusCode, target.calls)
+	}
+
+	resp, err = http.Post(base+"/api/control", "text/plain", strings.NewReader("typing=hello"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -544,7 +528,9 @@ func TestPortAlreadyTakenIsAnError(t *testing.T) {
 	}
 }
 
-func TestServingLogUsesTheBareServerRoot(t *testing.T) {
+// The addresses handed out are the server's root, with no instance in them
+// and no slash to trip over when a path is appended.
+func TestURLsAreTheBareServerRoot(t *testing.T) {
 	port := freePort(t)
 	var messages []string
 	server := New("pb-aaaa", &fakeTarget{}, func(format string, args ...any) {
@@ -557,11 +543,16 @@ func TestServingLogUsesTheBareServerRoot(t *testing.T) {
 
 	log := strings.Join(messages, "\n")
 	if !strings.Contains(log, "Server: serving at http://") ||
-		!strings.Contains(log, fmt.Sprintf(":%d/", port)) {
-		t.Errorf("serving log has no bare root for port %d:\n%s", port, log)
+		!strings.Contains(log, fmt.Sprintf(":%d", port)) {
+		t.Errorf("serving log has no address for port %d:\n%s", port, log)
 	}
-	if strings.Contains(log, "/pb-aaaa") {
-		t.Errorf("serving log includes the instance path:\n%s", log)
+	if strings.Contains(log, "pb-aaaa") {
+		t.Errorf("serving log includes the instance:\n%s", log)
+	}
+	for _, u := range server.URLs() {
+		if !strings.HasSuffix(u, fmt.Sprintf(":%d", port)) {
+			t.Errorf("URL %q is not a bare root on port %d", u, port)
+		}
 	}
 }
 
