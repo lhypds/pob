@@ -82,6 +82,23 @@ func cameraInputArgs(in HardwareInput) []string {
 	return args
 }
 
+// cameraOutputRate is the rate the frames are written at, where it has to be
+// said. AVFoundation stamps its frames in microseconds and ffmpeg reads that as
+// a camera of a million frames a second: left to itself it fills the gap by
+// writing the first frame over and over — gigabytes of it a minute — and never
+// gets to the second, and the first frame of a camera that is still waking up
+// is black. Naming the rate is what makes it write the frames that arrive.
+func cameraOutputRate(in HardwareInput) []string {
+	if runtime.GOOS != "darwin" {
+		return nil
+	}
+	fps := in.FPS
+	if fps <= 0 {
+		fps = 30
+	}
+	return []string{"-r", strconv.Itoa(fps)}
+}
+
 // findFFmpegFor is for the one place above that needs ffmpeg before the caller
 // has handed one in. Windows only; PATH is as good a guess as any there.
 func findFFmpegFor(HardwareInput) string {

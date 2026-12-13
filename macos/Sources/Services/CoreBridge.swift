@@ -46,7 +46,7 @@ final class CoreBridge: ObservableObject {
     @Published var ioFrame: CGImage?
     @Published var ioFrameSource = CGSize.zero
     /// Whether the IO dialog is up. Set by the toolbar's IO button, and by the
-    /// Go core (ui.open "io") for the menu page and `pob io open`.
+    /// Go core (ui.open "io") for the menu page.
     @Published var showIODialog = false
     /// The IO dialog's questions still waiting for their io.reply, by id.
     private var ioRequests: [Int: (Result<[String: Any], IORequestError>) -> Void] = [:]

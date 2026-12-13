@@ -84,8 +84,13 @@ public sealed class IODialog : Window
     private int _mode;
     private int _kind;
     // The mode on the machine, as opposed to the one picked in the form: the
-    // pictures are of what is running, and only a running camera has any.
+    // straightened picture is of what is running. The camera's own picture is
+    // of the camera picked in the form, applied or not.
     private string _applied = "local";
+    // What the camera's picture is of — the camera picked in the form, or the
+    // running source.
+    private string? _pickKey;
+    private const string NoRaw = "Apply to see the camera.";
     private bool _loaded, _rawBusy, _outBusy, _closed;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(500) };
 
@@ -148,6 +153,7 @@ public sealed class IODialog : Window
         {
             _mode = i;
             UpdateVisibility();
+            PickChanged();
         }, stretch: true));
         root.Children.Add(_hint);
 
@@ -220,9 +226,13 @@ public sealed class IODialog : Window
         {
             _kind = i;
             UpdateVisibility();
+            PickChanged();
         }, stretch: false)));
 
         _list.Click += (_, _) => LoadDevices();
+        // The combo is emptied and refilled when the cameras are listed; only
+        // where it settles is a pick.
+        _device.SelectionChanged += (_, _) => { if (_device.SelectedIndex >= 0) PickChanged(); };
         _deviceRow = Row("Camera", Fill(_device, _list));
         _hwBox.Children.Add(_deviceRow);
         SetDevice("");
@@ -267,7 +277,7 @@ public sealed class IODialog : Window
         head.Children.Add(_calStatus);
         _calBox.Children.Add(head);
 
-        _raw.Empty = "Apply to see the camera.";
+        _raw.Empty = NoRaw;
         _out.Empty = "Apply to see the frame.";
         // A drop applies on its own while the machine is in hardware mode, so
         // the straightened picture beside it shows the result as it is made.
@@ -487,6 +497,45 @@ public sealed class IODialog : Window
 
     // ── the cameras ─────────────────────────────────────────────────────────
 
+    // Whether the form has a camera picked — which the core opens for the
+    // picture without it being applied.
+    private bool Previewing => _mode == 2 && _kind == 0;
+
+    // Whether there is a camera's picture to ask for: the picked camera's, or
+    // the running source's.
+    private bool HasRaw => Previewing || _applied == "hardware";
+
+    private string PickKey() => Previewing ? "camera " + SelectedDevice() : "running";
+
+    // The camera as picked in the form, added to a request for the core to
+    // show it — nothing when the picture is the running source's.
+    private Dictionary<string, object?> WithCamera(Dictionary<string, object?> parameters)
+    {
+        if (Previewing)
+        {
+            parameters["camera"] = new Dictionary<string, object?>
+            {
+                ["device"] = SelectedDevice(),
+                ["size"] = _size.Text.Trim(),
+                ["fps"] = ParseInt(_fps.Text),
+            };
+        }
+        return parameters;
+    }
+
+    // The form's camera changed — the mode, the kind of input or the camera
+    // itself. A camera picked is a camera shown, before Apply: the picture up
+    // is of the one before, so it goes, and the new one is asked for.
+    private void PickChanged()
+    {
+        if (_closed || !_loaded) return;
+        string key = PickKey();
+        if (key == _pickKey) return;
+        _pickKey = key;
+        _raw.SetImage(null, Previewing ? "Opening the camera…" : (HasRaw ? "" : NoRaw));
+        RefreshPictures();
+    }
+
     private string SelectedDevice()
     {
         int row = _device.SelectedIndex;
@@ -500,7 +549,7 @@ public sealed class IODialog : Window
         _device.Items.Clear();
         _deviceIds.Clear();
         _deviceIds.Add("");
-        _device.Items.Add("first camera");
+        _device.Items.Add("default");
         int active = 0;
         foreach ((string foundId, string label) in _found)
         {
@@ -640,6 +689,7 @@ public sealed class IODialog : Window
         _apply.IsEnabled = true;
         ShowState(Obj(reply, "state"));
         if (_mode == 2) LoadDevices();
+        PickChanged();
         RefreshPictures();
     }
 
@@ -678,8 +728,8 @@ public sealed class IODialog : Window
     private void SetApplied(string mode)
     {
         _applied = mode;
+        if (!HasRaw) _raw.SetImage(null, NoRaw);
         if (mode == "hardware") return;
-        _raw.SetImage(null, "Apply to see the camera.");
         _out.SetImage(null, "Apply to see the frame.");
         _outCaption.Text = "straightened";
     }
@@ -744,26 +794,30 @@ public sealed class IODialog : Window
         }
     }
 
-    // Both pictures, refetched while the dialog is up and the machine is in
-    // hardware mode, one request of each in flight at a time: the camera's so
-    // it can be aimed with the corners over it, the straightened one so the
+    // Both pictures, refetched while the dialog is up, one request of each in
+    // flight at a time: the camera's — the one picked in the form, applied or
+    // not, or failing that the running source — so it can be aimed with the
+    // corners over it, and in hardware mode the straightened one so the
     // corners can be judged.
     private void RefreshPictures()
     {
-        if (_closed || !_loaded || _applied != "hardware") return;
+        if (_closed || !_loaded) return;
         double dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
         var Params = () => new Dictionary<string, object?>
         {
             ["maxWidth"] = (int)Math.Ceiling(320 * (dpi > 0 ? dpi : 1)),
             ["quality"] = 70,
         };
-        if (!_rawBusy)
+        if (HasRaw && !_rawBusy)
         {
             _rawBusy = true;
-            CoreBridge.IoRequest("raw", Params(), (reply, error) =>
+            string asked = PickKey();
+            CoreBridge.IoRequest("raw", WithCamera(Params()), (reply, error) =>
             {
                 _rawBusy = false;
-                if (_closed || _applied != "hardware") return;
+                // The pick moved on while this was out: it is a picture of
+                // the camera before.
+                if (_closed || !HasRaw || asked != PickKey()) return;
                 BitmapSource? image = error == null ? Decode(reply) : null;
                 if (image != null)
                     _raw.SetImage(image, "");
@@ -771,7 +825,7 @@ public sealed class IODialog : Window
                     _raw.SetImage(null, error != null ? "No camera picture: " + error.Trim() : "No camera picture.");
             });
         }
-        if (!_outBusy)
+        if (_applied == "hardware" && !_outBusy)
         {
             _outBusy = true;
             CoreBridge.IoRequest("frame", Params(), (reply, error) =>
@@ -797,7 +851,7 @@ public sealed class IODialog : Window
     private void Detect()
     {
         _detect.IsEnabled = false;
-        CoreBridge.IoRequest("detect", null, (reply, error) =>
+        CoreBridge.IoRequest("detect", WithCamera(new Dictionary<string, object?>()), (reply, error) =>
         {
             if (_closed) return;
             _detect.IsEnabled = true;

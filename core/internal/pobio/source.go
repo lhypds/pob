@@ -173,7 +173,9 @@ type webcam struct {
 func openWebcam(in HardwareInput, ffmpeg string, hide func(*exec.Cmd)) (*webcam, error) {
 	args := []string{"-hide_banner", "-loglevel", "error", "-nostats"}
 	args = append(args, cameraInputArgs(in)...)
-	args = append(args, "-an", "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "4", "pipe:1")
+	args = append(args, "-an")
+	args = append(args, cameraOutputRate(in)...)
+	args = append(args, "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "4", "pipe:1")
 	cmd := exec.Command(ffmpeg, args...)
 	if hide != nil {
 		hide(cmd)
@@ -298,12 +300,19 @@ func (w *webcam) Describe() string {
 	}
 	name := w.in.Device
 	if name == "" {
-		name = "the first camera"
+		name = "default"
 	}
 	if age, ok := w.frames.age(); ok {
 		return fmt.Sprintf("camera %s — last frame %s ago", name, age.Round(10*time.Millisecond))
 	}
 	return fmt.Sprintf("camera %s — waiting for the first frame", name)
+}
+
+// failed reports whether ffmpeg has gone, and with it the camera.
+func (w *webcam) failed() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.exited != nil
 }
 
 func (w *webcam) Close() {

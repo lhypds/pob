@@ -229,8 +229,6 @@ Commands:
                      (hardware) — the toolbar's IO button. Prints the state
   io local           Back to the window
   io pob <url>       Another Pob's view and control, by its instance address
-  io open            Open the IO page in the browser, where the camera half is
-                     set up and calibrated
   mcp status         Show MCP server info (URL, tools, client config)
   mcp start [port]   Register the MCP server in the user settings of installed
                      agent CLIs (claude, gemini) and print its info. The server

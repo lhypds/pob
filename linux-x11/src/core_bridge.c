@@ -457,7 +457,7 @@ static void dispatch(JsonObject *msg) {
     } else if (g_str_equal(method, "io.reply")) {
         io_reply(params);
 
-    // The IO button pressed from somewhere else — the menu page, `pob io open`.
+    // The IO button pressed from somewhere else — the menu page.
     // The file buttons the same call can name are not this shell's to open yet.
     } else if (g_str_equal(method, "ui.open")) {
         const gchar *what = params

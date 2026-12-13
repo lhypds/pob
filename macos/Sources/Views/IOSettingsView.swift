@@ -14,8 +14,6 @@ struct IOSettingsView: View {
     @StateObject private var model = IOSettingsModel()
     @Environment(\.dismiss) private var dismiss
 
-    private let pictureTick = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
-
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
@@ -75,10 +73,15 @@ struct IOSettingsView: View {
         }
         .frame(width: 640)
         .onAppear { model.start(bridge: bridge) }
-        .onReceive(pictureTick) { _ in model.refreshRaw() }
+        .onDisappear { model.stop() }
         // The mode can change under the dialog — `pob io local` from a
         // terminal — and the pictures are of whatever is running now.
         .onChange(of: bridge.ioMode) { mode in model.modeChanged(to: mode) }
+        // A camera picked is a camera shown, before Apply: the picture is
+        // how one camera is told from another.
+        .onChange(of: model.mode) { _ in model.pickChanged() }
+        .onChange(of: model.kind) { _ in model.pickChanged() }
+        .onChange(of: model.device) { _ in model.pickChanged() }
     }
 
     // MARK: - Pob
@@ -388,7 +391,8 @@ final class IOSettingsModel: ObservableObject {
     @Published var calibrationStatus = ""
     @Published var calibrationIsError = false
     /// The mode on the machine, as opposed to the one picked in the form: the
-    /// pictures are of what is running, and only a running camera has any.
+    /// straightened picture is of what is running. The camera's own picture
+    /// is of the camera picked in the form, applied or not.
     @Published var appliedMode = "local"
 
     private weak var bridge: CoreBridge?
@@ -397,10 +401,33 @@ final class IOSettingsModel: ObservableObject {
     private var config: [String: Any] = [:]
     private var rawBusy = false
 
+    /// Whether the form has a camera picked — which the core opens for the
+    /// picture without it being applied.
+    private var previewing: Bool { mode == "hardware" && kind == "webcam" }
+
+    /// Whether there is a camera's picture to ask for: the picked camera's,
+    /// or the running source's.
+    private var hasRaw: Bool { previewing || appliedMode == "hardware" }
+
+    /// The camera as picked in the form, for the core to show — nil when the
+    /// picture is the running source's.
+    private var pickedCamera: [String: Any]? {
+        guard previewing else { return nil }
+        return ["device": device,
+                "size": size.trimmingCharacters(in: .whitespaces),
+                "fps": Int(fps.trimmingCharacters(in: .whitespaces)) ?? 0]
+    }
+
+    /// What `pickedCamera` shows, to tell a picture that arrives after the
+    /// pick has moved on.
+    private var pickKey: String { previewing ? "camera \(device)" : "running" }
+
+    private static let noRaw = "Apply to see the camera."
+
     /// The camera picker's rows: the first camera, the ones found, and the one
     /// io.json names even when it is not plugged in right now.
     var deviceChoices: [DeviceChoice] {
-        var rows = [DeviceChoice(id: "", label: "first camera")]
+        var rows = [DeviceChoice(id: "", label: "default")]
         rows += devices.filter { !$0.id.isEmpty }
         if !device.isEmpty, !rows.contains(where: { $0.id == device }) {
             rows.append(DeviceChoice(id: device, label: device))
@@ -408,7 +435,25 @@ final class IOSettingsModel: ObservableObject {
         return rows
     }
 
+    /// The tick the camera's picture is refetched on. The model's own, not
+    /// the view's: the view is rebuilt every time the bridge publishes — which
+    /// with a remote frame in the window is many times a second — and a timer
+    /// that belongs to it starts over each time and never gets to fire.
+    private var pictureTimer: Timer?
+
+    deinit { pictureTimer?.invalidate() }
+
+    func stop() {
+        pictureTimer?.invalidate()
+        pictureTimer = nil
+    }
+
     func start(bridge: CoreBridge) {
+        if pictureTimer == nil {
+            let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in self?.refreshRaw() }
+            RunLoop.main.add(timer, forMode: .common)
+            pictureTimer = timer
+        }
         guard self.bridge == nil else { return }
         self.bridge = bridge
         bridge.ioRequest("config") { [weak self] result in
@@ -536,9 +581,9 @@ final class IOSettingsModel: ObservableObject {
         stateDetail = detail
         calibrationStatus = error.isEmpty ? detail : error
         calibrationIsError = !error.isEmpty
-        if mode != "hardware" {
+        if !hasRaw {
             rawImage = nil
-            rawEmpty = "Apply to see the camera."
+            rawEmpty = Self.noRaw
         }
     }
 
@@ -590,15 +635,25 @@ final class IOSettingsModel: ObservableObject {
 
     // MARK: - Calibration
 
-    /// The camera's picture, refetched while the dialog is up and the machine
-    /// is in hardware mode, one request in flight at a time — so the camera can
-    /// be aimed with the corners over it.
+    /// The camera's picture, refetched while the dialog is up and there is a
+    /// camera to show — the one picked in the form, or failing that the
+    /// running source — one request in flight at a time, so the camera can be
+    /// aimed with the corners over it.
     func refreshRaw() {
-        guard let bridge, loaded, appliedMode == "hardware", !rawBusy else { return }
+        guard let bridge, loaded, hasRaw, !rawBusy else { return }
         rawBusy = true
         let scale = NSScreen.main?.backingScaleFactor ?? 2
-        bridge.ioRequest("raw", ["maxWidth": Int(300 * scale), "quality": 70]) { [weak self] result in
+        var params: [String: Any] = ["maxWidth": Int(300 * scale), "quality": 70]
+        if let camera = pickedCamera { params["camera"] = camera }
+        let asked = pickKey
+        bridge.ioRequest("raw", params) { [weak self] result in
             guard let self else { return }
+            // The pick moved on while this was out: it is a picture of the
+            // camera before.
+            guard asked == self.pickKey, self.hasRaw else {
+                self.rawBusy = false
+                return
+            }
             switch result {
             case let .success(body):
                 let encoded = body["image"] as? String ?? ""
@@ -610,7 +665,7 @@ final class IOSettingsModel: ObservableObject {
                     }
                     DispatchQueue.main.async {
                         self.rawBusy = false
-                        guard self.appliedMode == "hardware" else { return }
+                        guard asked == self.pickKey, self.hasRaw else { return }
                         if let image {
                             self.rawImage = image
                             self.rawEmpty = ""
@@ -629,10 +684,20 @@ final class IOSettingsModel: ObservableObject {
     func modeChanged(to mode: String) {
         guard loaded, mode != appliedMode else { return }
         appliedMode = mode
-        if mode != "hardware" {
+        if !hasRaw {
             rawImage = nil
-            rawEmpty = "Apply to see the camera."
+            rawEmpty = Self.noRaw
         }
+    }
+
+    /// The form's camera changed — the mode, the kind of input or the camera
+    /// itself. The picture up is of the one before, so it goes, and the next
+    /// tick asks for the new one.
+    func pickChanged() {
+        guard loaded else { return }
+        rawImage = nil
+        rawEmpty = previewing ? "Opening the camera…" : (hasRaw ? "" : Self.noRaw)
+        refreshRaw()
     }
 
     func cornersDropped() {
@@ -650,7 +715,7 @@ final class IOSettingsModel: ObservableObject {
     func detect() {
         guard let bridge else { return }
         detecting = true
-        bridge.ioRequest("detect") { [weak self] result in
+        bridge.ioRequest("detect", pickedCamera.map { ["camera": $0] } ?? [:]) { [weak self] result in
             guard let self else { return }
             self.detecting = false
             switch result {

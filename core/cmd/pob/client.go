@@ -440,9 +440,8 @@ func printStream(result map[string]any) {
 }
 
 // cmdIO is the toolbar's IO button from the terminal: with nothing after it,
-// where the frame comes from and the clicks go; `local` and `pob <url>` set it;
-// `open` puts up the IO dialog in the instance's window, where the camera half
-// is calibrated.
+// where the frame comes from and the clicks go; `local` and `pob <url>` set it.
+// The camera half is set up and calibrated in the IO dialog, in the window.
 func cmdIO(inst *Instance, args []string) {
 	if len(args) == 0 || args[0] == "status" {
 		result, err := inst.get("/io", 3*time.Second)
@@ -464,14 +463,8 @@ func cmdIO(inst *Instance, args []string) {
 		body = map[string]any{"mode": "pob", "pob": map[string]any{"url": args[1]}}
 	case "hardware":
 		body = map[string]any{"mode": "hardware"}
-	case "open":
-		if _, err := inst.post("/io/open", nil, 5*time.Second); err != nil {
-			fail("cannot open the IO dialog: %v", err)
-		}
-		fmt.Println("The IO dialog is open in the window.")
-		return
 	default:
-		fail("pob io takes local, pob <url>, hardware or open — not %q", args[0])
+		fail("pob io takes local, pob <url> or hardware — not %q", args[0])
 	}
 	result, err := inst.post("/io", body, 15*time.Second)
 	if err != nil {

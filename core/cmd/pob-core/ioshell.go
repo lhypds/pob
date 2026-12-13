@@ -212,11 +212,16 @@ func (s *ioShell) input(params map[string]any) {
 //	config   -> {"config": …, "state": …}
 //	set      {"config": …} -> the same, after applying and saving it
 //	devices  -> {"devices": [{"id": …, "name": …}]}
-//	detect   -> {"corners": [{"x": …, "y": …} × 4]}
+//	detect   {"camera": …} -> {"corners": [{"x": …, "y": …} × 4]}
 //	probe    {"url": …} -> {"instance": …, "url": …}
-//	raw      {"maxWidth": …, "quality": …} -> {"image": base64 JPEG, "sourceWidth": …, "sourceHeight": …}
+//	raw      {"maxWidth": …, "quality": …, "camera": …} -> {"image": base64 JPEG, "sourceWidth": …, "sourceHeight": …}
 //	frame    the same, of the frame as the agent sees it — straightened — for a
 //	         shell whose window does not show the remote frame itself
+//
+// "camera" is the camera picked in the dialog — {"device": …, "size": …,
+// "fps": …} — and makes raw and detect a preview: that camera's picture,
+// whether or not it has been applied. Without it they are the running
+// source's.
 //
 // Each runs on its own goroutine: a camera that takes seconds to open, or an
 // address that never answers, must not hold up the clicks and frames that
@@ -264,7 +269,7 @@ func (s *ioShell) answer(op string, params map[string]any) (map[string]any, erro
 		}
 		return map[string]any{"devices": list}, nil
 	case "detect":
-		corners, err := s.io.Detect()
+		corners, err := s.io.Detect(pickedCamera(params))
 		if err != nil {
 			return nil, err
 		}
@@ -284,7 +289,7 @@ func (s *ioShell) answer(op string, params map[string]any) (map[string]any, erro
 		var sw, sh int
 		if op == "raw" {
 			var err error
-			if jpeg, sw, sh, err = s.io.RawFrame(width, quality); err != nil {
+			if jpeg, sw, sh, err = s.io.RawFrame(width, quality, pickedCamera(params)); err != nil {
 				return nil, err
 			}
 		} else {
@@ -304,4 +309,20 @@ func (s *ioShell) answer(op string, params map[string]any) (map[string]any, erro
 		}, nil
 	}
 	return nil, fmt.Errorf("no such IO request: %q", op)
+}
+
+// pickedCamera is the camera a raw or detect request names, or nil when it
+// names none and means the running source.
+func pickedCamera(params map[string]any) *pobio.Camera {
+	c, ok := params["camera"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	pick := &pobio.Camera{}
+	pick.Device, _ = c["device"].(string)
+	pick.Size, _ = c["size"].(string)
+	if fps, ok := c["fps"].(float64); ok && fps > 0 {
+		pick.FPS = int(fps)
+	}
+	return pick
 }

@@ -47,6 +47,16 @@ type Manager struct {
 	err    string // why the current mode is not working, if it is not
 	w, h   int    // the frame's size, once a frame has been seen
 	client *http.Client
+
+	// The camera the IO dialog is looking at without having applied it — see
+	// preview.go. pvMu serialises opening and closing one; the fields are
+	// under mu. Taken in that order, never the other.
+	pvMu     sync.Mutex
+	pv       *webcam
+	pvKey    string
+	pvOpened time.Time
+	pvUsed   time.Time
+	pvBusy   int
 }
 
 // State is what the instance's IO is doing, for the shell, the status page and
@@ -211,6 +221,9 @@ func (m *Manager) apply(cfg Config, save bool) error {
 	if old != nil {
 		old.Close()
 	}
+	// The dialog's preview may be holding the very camera this is about to
+	// open, and most cameras open once.
+	m.closePreview()
 	if save {
 		if err := Save(m.dir, cfg); err != nil {
 			m.logf("IO: cannot write %s: %v", FileName, err)
@@ -401,17 +414,11 @@ func Encode(img *image.RGBA, opts bridge.ShotOptions, cursor *Point) (bridge.Sho
 }
 
 // RawFrame is the camera picture before straightening, as a JPEG no wider than
-// maxWidth — what the IO dialog lays its corners over.
-func (m *Manager) RawFrame(maxWidth, quality int) ([]byte, int, int, error) {
-	src, _ := m.current()
-	if src == nil {
-		return nil, 0, 0, errors.New("IO is local — pick a mode first")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-	defer cancel()
-	img, err := src.Raw(ctx)
+// maxWidth — what the IO dialog lays its corners over. With a pick it is that
+// camera's picture, applied or not; without one, the running source's.
+func (m *Manager) RawFrame(maxWidth, quality int, pick *Camera) ([]byte, int, int, error) {
+	img, err := m.raw(pick)
 	if err != nil {
-		m.setErr(err)
 		return nil, 0, 0, err
 	}
 	shot, err := Encode(img, bridge.ShotOptions{Format: "jpeg", MaxWidth: maxWidth, Quality: quality}, nil)
@@ -421,19 +428,31 @@ func (m *Manager) RawFrame(maxWidth, quality int) ([]byte, int, int, error) {
 	return shot.Bytes, shot.SourceWidth, shot.SourceHeight, nil
 }
 
-// Detect guesses the screen's corners in the current raw picture.
-func (m *Manager) Detect() ([4]Point, error) {
-	src, _ := m.current()
-	if src == nil {
-		return [4]Point{}, errors.New("IO is local — pick a mode first")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-	defer cancel()
-	img, err := src.Raw(ctx)
+// Detect guesses the screen's corners in the raw picture RawFrame would give.
+func (m *Manager) Detect(pick *Camera) ([4]Point, error) {
+	img, err := m.raw(pick)
 	if err != nil {
 		return [4]Point{}, err
 	}
 	return DetectScreen(img)
+}
+
+// raw is the newest raw picture of the picked camera, or of the running
+// source when none is picked.
+func (m *Manager) raw(pick *Camera) (*image.RGBA, error) {
+	src, running, release, err := m.rawSource(pick)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	img, err := src.Raw(ctx)
+	if err != nil && running {
+		// Only the running source's trouble is the mode's trouble.
+		m.setErr(err)
+	}
+	return img, err
 }
 
 // Devices lists this machine's cameras.
@@ -593,4 +612,5 @@ func (m *Manager) Close() {
 	if src != nil {
 		src.Close()
 	}
+	m.closePreview()
 }

@@ -397,8 +397,8 @@ public static class CoreBridge
                 IoReply(parameters);
                 break;
 
-            // The IO button pressed from somewhere else — the menu page,
-            // `pob io open`. Answered before the dialog goes up, since it is
+            // The IO button pressed from somewhere else — the menu page.
+            // Answered before the dialog goes up, since it is
             // modal. The file buttons the same call can name are not this
             // shell's to open yet.
             case "ui.open":

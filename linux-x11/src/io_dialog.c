@@ -47,7 +47,10 @@ typedef struct {
 
     int mode;        // index into MODES: what the form has picked
     int kind;        // index into KINDS
-    gchar *applied;  // the mode on the machine, which is what the pictures are of
+    gchar *applied;  // the mode on the machine, which is what the straightened picture is of
+    // What the camera's picture is of — the camera picked in the form, or
+    // the running source — and what the request in flight asked for.
+    gchar *pick_key, *raw_asked;
     double corners[4][2];
 
     GdkPixbuf *raw, *out;
@@ -83,6 +86,22 @@ static gboolean alive(gpointer data) {
 
 static gboolean applied_is(const char *mode) {
     return D->applied != NULL && g_str_equal(D->applied, mode);
+}
+
+#define NO_RAW "Apply to see the camera."
+
+static void pick_changed(void);
+
+// Whether the form has a camera picked — which the core opens for the picture
+// without it being applied.
+static gboolean previewing(void) {
+    return D->mode == 2 && D->kind == 0;
+}
+
+// Whether there is a camera's picture to ask for: the picked camera's, or the
+// running source's.
+static gboolean has_raw(void) {
+    return previewing() || applied_is("hardware");
 }
 
 // ── small helpers ───────────────────────────────────────────────────────────
@@ -185,7 +204,7 @@ static void set_device(const char *id) {
     gtk_combo_box_text_remove_all(GTK_COMBO_BOX_TEXT(D->device_combo));
     g_ptr_array_set_size(D->device_ids, 0);
     g_ptr_array_add(D->device_ids, g_strdup(""));
-    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(D->device_combo), "first camera");
+    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(D->device_combo), "default");
     int active = 0;
     for (guint i = 0; i < D->found_ids->len; i++) {
         const char *found = g_ptr_array_index(D->found_ids, i);
@@ -367,10 +386,12 @@ static JsonObject *read_form(void) {
 
 static void set_applied(const char *mode) {
     set_text(&D->applied, mode);
-    if (!applied_is("hardware")) {
+    if (!has_raw()) {
         clear_pixbuf(&D->raw);
+        set_text(&D->raw_empty, NO_RAW);
+    }
+    if (!applied_is("hardware")) {
         clear_pixbuf(&D->out);
-        set_text(&D->raw_empty, "Apply to see the camera.");
         set_text(&D->out_empty, "Apply to see the frame.");
         gtk_label_set_text(GTK_LABEL(D->out_caption), "straightened");
     }
@@ -427,7 +448,9 @@ static GdkPixbuf *decode_image(JsonObject *reply) {
 static void on_raw(JsonObject *reply, const char *error, gpointer data) {
     if (!alive(data)) return;
     D->raw_busy = FALSE;
-    if (!applied_is("hardware")) return;
+    // The pick moved on while this was out: it is a picture of the camera
+    // before.
+    if (!has_raw() || g_strcmp0(D->raw_asked, D->pick_key) != 0) return;
     GdkPixbuf *pixbuf = error ? NULL : decode_image(reply);
     if (pixbuf) {
         clear_pixbuf(&D->raw);
@@ -473,17 +496,50 @@ static JsonObject *picture_params(void) {
     return params;
 }
 
-// Both pictures, refetched while the dialog is up and the machine is in
-// hardware mode, one request of each in flight at a time: the camera's so it
-// can be aimed with the corners over it, the straightened one so the corners
+// The camera as picked in the form, added to a request for the core to show
+// it — nothing when the picture is the running source's.
+static JsonObject *with_camera(JsonObject *params) {
+    if (!previewing()) return params;
+    if (!params) params = json_object_new();
+    JsonObject *camera = json_object_new();
+    gchar *text = selected_device();
+    json_object_set_string_member(camera, "device", text);
+    g_free(text);
+    text = entry_text(D->size);
+    json_object_set_string_member(camera, "size", text);
+    g_free(text);
+    text = entry_text(D->fps);
+    json_object_set_int_member(camera, "fps", atoi(text));
+    g_free(text);
+    json_object_set_object_member(params, "camera", camera);
+    return params;
+}
+
+// What the camera's picture is of right now, to tell a picture that arrives
+// after the pick has moved on.
+static gchar *pick_key(void) {
+    if (!previewing()) return g_strdup("running");
+    gchar *device = selected_device();
+    gchar *key = g_strdup_printf("camera %s", device);
+    g_free(device);
+    return key;
+}
+
+// Both pictures, refetched while the dialog is up, one request of each in
+// flight at a time: the camera's — the one picked in the form, applied or
+// not, or failing that the running source — so it can be aimed with the
+// corners over it, and in hardware mode the straightened one so the corners
 // can be judged.
 static gboolean refresh_pictures(gpointer data) {
     (void)data;
-    if (!D || !D->loaded || !applied_is("hardware")) return G_SOURCE_CONTINUE;
-    if (!D->raw_busy) {
+    if (!D || !D->loaded) return G_SOURCE_CONTINUE;
+    if (has_raw() && !D->raw_busy) {
         D->raw_busy = TRUE;
-        core_bridge_io_request("raw", picture_params(), on_raw, GUINT_TO_POINTER(D->gen));
+        g_free(D->raw_asked);
+        D->raw_asked = pick_key();
+        core_bridge_io_request("raw", with_camera(picture_params()), on_raw, GUINT_TO_POINTER(D->gen));
     }
+    if (!applied_is("hardware")) return G_SOURCE_CONTINUE;
     if (!D->out_busy) {
         D->out_busy = TRUE;
         core_bridge_io_request("frame", picture_params(), on_out, GUINT_TO_POINTER(D->gen));
@@ -634,6 +690,7 @@ static void on_config(JsonObject *reply, const char *error, gpointer data) {
     gtk_dialog_set_response_sensitive(GTK_DIALOG(D->dialog), GTK_RESPONSE_APPLY, TRUE);
     show_state(obj_member(reply, "state"));
     if (D->mode == 2) load_devices();
+    pick_changed();
     refresh_pictures(NULL);
 }
 
@@ -742,21 +799,48 @@ static void on_detect(JsonObject *reply, const char *error, gpointer data) {
 static void on_detect_clicked(GtkButton *b, gpointer d) {
     (void)b; (void)d;
     gtk_widget_set_sensitive(D->detect_btn, FALSE);
-    core_bridge_io_request("detect", NULL, on_detect, GUINT_TO_POINTER(D->gen));
+    core_bridge_io_request("detect", with_camera(NULL), on_detect, GUINT_TO_POINTER(D->gen));
 }
 
 // ── building ────────────────────────────────────────────────────────────────
+
+// The form's camera changed — the mode, the kind of input or the camera
+// itself. A camera picked is a camera shown, before Apply: the picture up is
+// of the one before, so it goes, and the new one is asked for.
+static void pick_changed(void) {
+    if (!D || !D->loaded) return;
+    gchar *key = pick_key();
+    if (g_strcmp0(key, D->pick_key) == 0) {
+        g_free(key);
+        return;
+    }
+    g_free(D->pick_key);
+    D->pick_key = key;
+    clear_pixbuf(&D->raw);
+    set_text(&D->raw_empty, previewing() ? "Opening the camera…" : (has_raw() ? "" : NO_RAW));
+    gtk_widget_queue_draw(D->raw_area);
+    refresh_pictures(NULL);
+}
 
 static void on_mode_toggled(GtkToggleButton *button, gpointer data) {
     if (!D || !gtk_toggle_button_get_active(button)) return;
     D->mode = GPOINTER_TO_INT(data);
     update_visibility();
+    pick_changed();
 }
 
 static void on_kind_toggled(GtkToggleButton *button, gpointer data) {
     if (!D || !gtk_toggle_button_get_active(button)) return;
     D->kind = GPOINTER_TO_INT(data);
     update_visibility();
+    pick_changed();
+}
+
+static void on_device_changed(GtkComboBox *combo, gpointer data) {
+    (void)combo; (void)data;
+    // The combo is emptied and refilled when the cameras are listed; only
+    // where it settles is a pick.
+    if (D && gtk_combo_box_get_active(GTK_COMBO_BOX(D->device_combo)) >= 0) pick_changed();
 }
 
 // A row of radio buttons drawn as one segmented control.
@@ -851,6 +935,8 @@ static void on_destroy(GtkWidget *widget, gpointer data) {
     g_free(D->raw_empty);
     g_free(D->out_empty);
     g_free(D->applied);
+    g_free(D->pick_key);
+    g_free(D->raw_asked);
     g_free(D);
     D = NULL;
 }
@@ -864,7 +950,7 @@ void io_dialog_show(void) {
     D->gen = ++generation;
     D->dragging = -1;
     D->applied = g_strdup("local");
-    D->raw_empty = g_strdup("Apply to see the camera.");
+    D->raw_empty = g_strdup(NO_RAW);
     D->out_empty = g_strdup("Apply to see the frame.");
     D->device_ids = g_ptr_array_new_with_free_func(g_free);
     D->found_ids = g_ptr_array_new_with_free_func(g_free);
@@ -943,6 +1029,7 @@ void io_dialog_show(void) {
     g_signal_connect(D->list_btn, "clicked", G_CALLBACK(on_list_clicked), NULL);
     gtk_box_pack_start(GTK_BOX(D->device_row), D->list_btn, FALSE, FALSE, 0);
     set_device("");
+    g_signal_connect(D->device_combo, "changed", G_CALLBACK(on_device_changed), NULL);
 
     D->camera_row = row(D->hw_box, "Size / fps");
     D->size = entry(D->camera_row, "1280x720", 12, FALSE);

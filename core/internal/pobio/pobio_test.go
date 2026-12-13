@@ -9,8 +9,10 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -366,5 +368,111 @@ func TestPobBase(t *testing.T) {
 		if got := pobBase(raw); got != want {
 			t.Errorf("pobBase(%q) = %q, want %q", raw, got, want)
 		}
+	}
+}
+
+// fakeFFmpeg is a stand-in for ffmpeg that sends one JPEG over and over, the
+// way a camera does, and notes each camera it was asked to open.
+func fakeFFmpeg(t *testing.T) (path, opened string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a shell script for ffmpeg")
+	}
+	dir := t.TempDir()
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 64, 48)), nil); err != nil {
+		t.Fatal(err)
+	}
+	frame := filepath.Join(dir, "frame.jpg")
+	if err := os.WriteFile(frame, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	opened = filepath.Join(dir, "opened")
+	path = filepath.Join(dir, "ffmpeg")
+	script := "#!/bin/sh\necho \"$*\" >> '" + opened + "'\nwhile cat '" + frame + "'; do sleep 0.05; done\n"
+	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path, opened
+}
+
+func TestPreviewOpensThePickedCamera(t *testing.T) {
+	ffmpeg, opened := fakeFFmpeg(t)
+	m := New(t.TempDir(), nil)
+	m.FFmpeg = func() (string, error) { return ffmpeg, nil }
+	defer m.Close()
+	opens := func() int {
+		data, _ := os.ReadFile(opened)
+		return strings.Count(string(data), "\n")
+	}
+
+	// Nothing applied, and nothing picked: there is no camera to show.
+	if _, _, _, err := m.RawFrame(320, 70, nil); err == nil {
+		t.Fatal("a raw frame in local mode with no camera picked")
+	}
+	// A camera picked is shown without being applied.
+	jpg, w, h, err := m.RawFrame(320, 70, &Camera{Device: "7"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(jpg) == 0 || w != 64 || h != 48 {
+		t.Fatalf("preview is %d bytes, %dx%d", len(jpg), w, h)
+	}
+	if m.State().Mode != ModeLocal || m.Active() {
+		t.Fatal("a preview changed the mode")
+	}
+	// The same pick again is the same camera, not another one.
+	if _, _, _, err := m.RawFrame(320, 70, &Camera{Device: "7"}); err != nil {
+		t.Fatal(err)
+	}
+	if n := opens(); n != 1 {
+		t.Fatalf("the camera was opened %d times for one pick", n)
+	}
+	// Another pick is another camera, and the first is let go.
+	first := m.pv
+	if _, _, _, err := m.RawFrame(320, 70, &Camera{Device: "8"}); err != nil {
+		t.Fatal(err)
+	}
+	if n := opens(); n != 2 {
+		t.Fatalf("%d opens after a second pick", n)
+	}
+	if !first.failed() {
+		t.Fatal("the first preview is still running")
+	}
+	// A half-typed size does not wake the camera.
+	if _, _, _, err := m.RawFrame(320, 70, &Camera{Device: "8", Size: "128"}); err == nil {
+		t.Fatal("a size that is not one was taken")
+	}
+	if n := opens(); n != 2 {
+		t.Fatalf("%d opens after a bad size", n)
+	}
+
+	// Applied, the picked camera is the running one: its picture is the
+	// preview, and no second camera is opened on it.
+	cfg := Defaults()
+	cfg.Mode = ModeHardware
+	cfg.Hardware.Input.Device = "8"
+	cfg.Hardware.Output.URL = "http://192.0.2.1/"
+	if err := m.Set(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if m.pv != nil {
+		t.Fatal("the preview outlived the apply")
+	}
+	if _, _, _, err := m.RawFrame(320, 70, &Camera{Device: "8"}); err != nil {
+		t.Fatal(err)
+	}
+	if m.pv != nil {
+		t.Fatal("a preview was opened on the running camera")
+	}
+	if n := opens(); n != 3 {
+		t.Fatalf("%d opens after applying", n)
+	}
+	// And a different one beside it is a preview again.
+	if _, _, _, err := m.RawFrame(320, 70, &Camera{Device: "9"}); err != nil {
+		t.Fatal(err)
+	}
+	if m.pv == nil || !m.Active() {
+		t.Fatal("no preview beside the running camera")
 	}
 }

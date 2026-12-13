@@ -97,7 +97,6 @@ func (s *Server) Start() error {
 	mux.HandleFunc("/stream", s.handleStream)
 	mux.HandleFunc("/tool", s.handleTool)
 	mux.HandleFunc("/io", s.handleIO)
-	mux.HandleFunc("/io/open", s.handleIOOpen)
 
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -263,19 +262,6 @@ func (s *Server) handleIO(w http.ResponseWriter, r *http.Request) {
 	}
 	applog.Logf("CtlServer: IO set to %s", s.io.State().Mode)
 	writeJSON(w, http.StatusOK, map[string]any{"config": s.io.Config(), "state": s.io.State()})
-}
-
-// handleIOOpen is the toolbar's IO button for the CLI: it puts up the IO dialog
-// in the instance's window, which is where a camera is calibrated.
-func (s *Server) handleIOOpen(w http.ResponseWriter, r *http.Request) {
-	if !requirePost(w, r) {
-		return
-	}
-	if err := s.br.OpenUI("io"); err != nil {
-		writeError(w, http.StatusServiceUnavailable, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{})
 }
 
 // streamInfo is the live video stream: whether it is up, and the addresses a
