@@ -485,7 +485,25 @@ final class PobInstance: NSObject, ObservableObject {
     /// it is hidden whole. It is found by its class name because AppKit gives
     /// it no other handle, and when a future AppKit names it differently this
     /// does nothing and the line is simply back.
+    ///
+    /// That is one of two. The other is the titlebar's own: while the window is
+    /// key AppKit hangs a one-point strip off the bottom of the titlebar's
+    /// container — a hairline and a soft edge again, `.none` notwithstanding —
+    /// and takes it away when key goes. It is why the line turned up the moment
+    /// the window was dragged: taking hold of the titlebar is what makes the
+    /// window key. The strip sits just *below* the container's bounds, so the
+    /// container is clipped to them, and the strip has nowhere to be drawn
+    /// whenever AppKit puts it back. Nothing else of the titlebar reaches
+    /// outside its own strip.
     private func hideFrameBackground(on window: NSWindow) {
+        if let container = window.standardWindowButton(.closeButton)?.superview?.superview,
+           container !== window.contentView?.superview {
+            if #available(macOS 14.0, *) {
+                container.clipsToBounds = true
+            } else {
+                container.layer?.masksToBounds = true
+            }
+        }
         guard let layers = window.contentView?.superview?.layer?.sublayers else { return }
         for layer in layers where String(describing: type(of: layer)) == "CUIWindowFrameLayer" {
             layer.isHidden = true
