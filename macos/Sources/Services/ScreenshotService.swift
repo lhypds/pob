@@ -91,6 +91,7 @@ class ScreenshotService {
     /// window simply gets the window.
     func encode(_ image: CGImage,
                 cursorAt cursor: CGPoint?,
+                scale: CGFloat,
                 crop: CGRect?,
                 maxWidth: Int,
                 format: String,
@@ -143,7 +144,7 @@ class ScreenshotService {
                 // origin, then scaled by however much the picture shrank.
                 let px = (cursor.x - (cropRect?.origin.x ?? 0)) * CGFloat(factor)
                 let py = (cursor.y - (cropRect?.origin.y ?? 0)) * CGFloat(factor)
-                drawCursor(into: ctx, at: CGPoint(x: px, y: py), pixelHeight: outH, factor: CGFloat(factor))
+                drawCursor(into: ctx, at: CGPoint(x: px, y: py), pixelHeight: outH, factor: scale * CGFloat(factor))
             }
             guard let drawn = ctx.makeImage() else { return nil }
             out = drawn
@@ -177,8 +178,9 @@ class ScreenshotService {
     }
 
     /// Draws the arrow cursor with its hotspot at (point) in a context that is
-    /// `pixelHeight` tall. factor is how much the picture was shrunk, so the
-    /// cursor shrinks with it and stays the same size relative to the screen.
+    /// `pixelHeight` tall. factor is picture pixels per point — the display's
+    /// scale times however much the picture was shrunk — so the cursor shrinks
+    /// with the picture and stays the same size relative to the screen.
     private func drawCursor(into ctx: CGContext, at point: CGPoint, pixelHeight: Int, factor: CGFloat) {
         let cursorImage = NSCursor.arrow.image
         let hotSpot = NSCursor.arrow.hotSpot
@@ -187,11 +189,12 @@ class ScreenshotService {
               let rep = NSBitmapImageRep(data: tiff),
               let cursorCG = rep.cgImage else { return }
 
-        // 44 px on a 2× capture, which is about what the machine draws its own
-        // pointer at — half of what this was, which towered over everything
-        // else in the frame. Scaling it with the picture keeps it that size
-        // whatever width was asked for.
-        let cursorH = 44 * factor
+        // The image's own size in points, which is what the window's overlay
+        // draws it at (ContentView) — so the pointer in a frame is the size of
+        // the one in the window it is a picture of. A fixed pixel height is
+        // not that: the image carries a margin around the arrow, and a height
+        // chosen to match the arrow came out at about half.
+        let cursorH = cursorImage.size.height * factor
         let cursorW = cursorH * (cursorImage.size.width / cursorImage.size.height)
         let hotPxX = hotSpot.x * (cursorW / cursorImage.size.width)
         let hotPxY = hotSpot.y * (cursorH / cursorImage.size.height)

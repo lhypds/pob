@@ -374,9 +374,10 @@ public static class ScreenshotService
 
     // Shrinks the shot to (pxW, pxH) and, if asked, draws the arrow cursor
     // into it with its hotspot at (px, py) — already in the shrunk picture's
-    // own coordinates. macOS renders the cursor 88 px tall on 2× displays;
-    // 44 × scale keeps the same apparent size on every density, and scale has
-    // the shrink folded into it so the cursor shrinks with the picture.
+    // own coordinates. It is drawn the size the window's overlay draws it
+    // (ContentView), so the pointer in a frame is the size of the one in the
+    // window it is a picture of; scale has the shrink folded into it, so the
+    // cursor shrinks with the picture.
     //
     // Both jobs in one render: the shrink is free here, since the shot has to
     // be drawn into the target either way.
@@ -390,13 +391,12 @@ public static class ScreenshotService
             dc.DrawImage(shot, new Rect(0, 0, pxW, pxH));
             if (withCursor)
             {
-                // 22 px tall at 1×, about the size Windows draws its own
-                // pointer — the other two shells composite theirs to match, so
-                // a frame looks the same wherever the view page watches from.
-                double s = 22.0 * scale / CursorArrow.Height;
+                // The overlay's own scale and outline, times the pixels per
+                // DIP of this picture.
+                double s = CursorArrow.OverlayScale * scale;
                 dc.PushTransform(new TranslateTransform(px, py)); // hotspot = (0, 0), the arrow tip
                 dc.PushTransform(new ScaleTransform(s, s));
-                CursorArrow.Draw(dc);
+                CursorArrow.DrawOverlay(dc);
                 dc.Pop();
                 dc.Pop();
             }

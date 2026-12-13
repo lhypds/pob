@@ -228,17 +228,16 @@ static cairo_surface_t *cursor_surface(double *hot_x, double *hot_y,
 }
 
 // Draws the arrow cursor into the screenshot with its hotspot at (px, py)
-// screenshot pixels. 22 × scale is about the size a desktop draws its own
-// pointer, and the same apparent size on every density — the macOS and Windows
-// shells composite theirs to match, so a frame looks the same wherever the
-// view page is watching from.
+// screenshot pixels, at its natural (logical) size times scale — which is how
+// the window's overlay draws it (content_view.c), so the pointer in a frame is
+// the size of the one in the window it is a picture of. The macOS and Windows
+// shells do the same against their own overlays.
 static void draw_cursor_into(cairo_t *cr, double px, double py, double scale) {
     double hx, hy, cw, ch;
     cairo_surface_t *surf = cursor_surface(&hx, &hy, &cw, &ch);
     if (!surf || ch <= 0) return;
 
-    double target_h = 22.0 * scale;
-    double s = target_h / ch;
+    double s = scale;
 
     cairo_save(cr);
     cairo_translate(cr, px - hx * s, py - hy * s);

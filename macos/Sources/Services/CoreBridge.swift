@@ -707,6 +707,7 @@ final class CoreBridge: ObservableObject {
                 guard let shot = ScreenshotService.shared.encode(
                     image,
                     cursorAt: cursor,
+                    scale: ctx.scale,
                     crop: cropRect,
                     maxWidth: maxWidth,
                     format: format,
