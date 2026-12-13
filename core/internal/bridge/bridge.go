@@ -449,18 +449,12 @@ func (b *Bridge) SetCropping(on bool) error {
 	return err
 }
 
-// OpenUI presses one of the toolbar's file buttons: what is "settings",
-// "instance", "logs", "log", "applog" or "macro", and the shell opens that in
-// the editor settings.json names, on this machine's screen.
+// OpenUI presses one of the toolbar's buttons that open something: what is
+// "settings", "instance", "logs", "log", "applog" or "macro", and the shell
+// opens that in the editor settings.json names, on this machine's screen — or
+// "io", and it puts up the IO dialog in the window.
 func (b *Bridge) OpenUI(what string) error {
 	_, err := b.ipc.Call("ui.open", map[string]any{"what": what})
-	return err
-}
-
-// OpenURL asks the shell to open an address in the machine's browser — the
-// toolbar's IO button, which is a web page.
-func (b *Bridge) OpenURL(url string) error {
-	_, err := b.ipc.Call("ui.openURL", map[string]any{"url": url})
 	return err
 }
 
@@ -483,6 +477,14 @@ func (b *Bridge) NotifyIOFrame(jpeg []byte, width, height, sourceWidth, sourceHe
 		"sourceWidth":  sourceWidth,
 		"sourceHeight": sourceHeight,
 	})
+}
+
+// NotifyIOReply answers one io.request from the shell's IO dialog — see
+// ioShell.request in cmd/pob-core. The shell has no calls of its own on this
+// line, only notifications, so the answer is a notification carrying the id
+// the question came with.
+func (b *Bridge) NotifyIOReply(reply map[string]any) {
+	b.ipc.Notify("io.reply", reply)
 }
 
 // ShowAlert puts a message in front of the user and returns without waiting for

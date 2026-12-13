@@ -102,6 +102,16 @@ public partial class ToolbarWindow : Window
             : "Stream — live video of the frame, for VLC";
     }
 
+    private const string IOToolTip =
+        "IO — where the frame comes from and the clicks go: this window, another Pob, or a camera and a pico-hid board";
+
+    public void SetIOVisual(string mode, string label)
+    {
+        bool remote = mode.Length > 0 && mode != "local";
+        IOBtn.Foreground = remote ? AccentBrush : DefaultIconBrush;
+        IOBtn.ToolTip = remote ? $"IO — {mode}: {label} (click to change)" : IOToolTip;
+    }
+
     private void SetClickThroughVisual(bool on)
     {
         // Plain hand when ON, slashed hand when OFF — same pair as macOS.
@@ -268,6 +278,11 @@ public partial class ToolbarWindow : Window
     // whose encoder died, shows as it actually is.
     private void OnStreamClicked(object sender, RoutedEventArgs e) =>
         CoreBridge.ToggleStream();
+
+    // Opens the IO dialog. The core's io.state is what tints the button
+    // (SetIOVisual), so a mode set from a terminal shows as it actually is.
+    private void OnIOClicked(object sender, RoutedEventArgs e) =>
+        AppState.ShowIODialog();
 
     private void OnClickThroughClicked(object sender, RoutedEventArgs e) =>
         SetClickThrough(!AppState.IsClickThrough);

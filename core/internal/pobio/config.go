@@ -105,7 +105,7 @@ type HardwareOutput struct {
 }
 
 // Defaults is what an instance has before anything is set: local, with the
-// usual guesses filled into the other two blocks so the page has something
+// usual guesses filled into the other two blocks so the dialog has something
 // to show.
 func Defaults() Config {
 	return Config{
@@ -190,7 +190,7 @@ func (c *Config) normalize() {
 }
 
 // Validate says what is wrong with a config before anything is started from
-// it, so the page can show the reason rather than a source that quietly does
+// it, so the dialog can show the reason rather than a source that quietly does
 // not come up.
 func (c Config) Validate() error {
 	switch c.Mode {

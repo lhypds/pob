@@ -20,7 +20,7 @@ import (
 //
 //   - A homography (perspective transform) from the output rectangle to the
 //     four corners the user marked in the camera picture. Four points fix it
-//     exactly — eight unknowns, eight equations — which is why the page asks
+//     exactly — eight unknowns, eight equations — which is why the dialog asks
 //     for the corners and nothing more.
 //   - Radial lens distortion, the Brown–Conrady r² and r⁴ terms, applied around
 //     the picture's centre. Most webcams are wide enough to need the first.

@@ -116,6 +116,14 @@
                         ToolTip="Stream — live video of the frame, for VLC" Click="OnStreamClicked">
                     <TextBlock Style="{StaticResource ToolIcon}" Text="&#xE93E;"/>
                 </Button>
+                <!-- IO: where the frame comes from and the clicks go. The two
+                     letters, like the .log button — no glyph says "input and
+                     output". Accent while a remote is in place. -->
+                <Button x:Name="IOBtn" Style="{StaticResource ToolButton}"
+                        ToolTip="IO — where the frame comes from and the clicks go: this window, another Pob, or a camera and a pico-hid board"
+                        Click="OnIOClicked">
+                    <TextBlock Text="IO" FontFamily="Consolas" FontSize="10" TextAlignment="Center"/>
+                </Button>
                 <Button x:Name="ClickThroughBtn" Style="{StaticResource ToolButton}"
                         ToolTip="Click-Through Off (click to enable)" Click="OnClickThroughClicked">
                     <!-- Plain hand (Touch, no mouse pointer) when ON, slashed hand

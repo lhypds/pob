@@ -283,6 +283,21 @@ public static class AppState
         }
     }
 
+    // Where the frame comes from and the clicks go — "local", "pob" or
+    // "hardware" — from the core's io.state: what the IO button is tinted by.
+    public static void SetIOState(string mode, string label)
+    {
+        Toolbar?.SetIOVisual(mode, label);
+    }
+
+    // The IO dialog, over the toolbar — or over the overlay when a hidden menu
+    // or fullscreen has taken the toolbar off the screen.
+    public static void ShowIODialog()
+    {
+        Window? owner = Toolbar != null && Toolbar.IsVisible ? Toolbar : Overlay;
+        IODialog.ShowFor(owner);
+    }
+
     // ── dialogs ─────────────────────────────────────────────────────────────
 
     // Whatever the core has to say for itself, with an OK — the settings a

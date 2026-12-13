@@ -318,6 +318,11 @@ struct InstanceContentView: View {
         } message: {
             Text(bridge.coreAlertMessage)
         }
+        // Where the frame comes from and the clicks go, set in a sheet on the
+        // window rather than anywhere else: it is this window's frame.
+        .sheet(isPresented: $bridge.showIODialog) {
+            IOSettingsView(bridge: bridge)
+        }
         .alert("Warning", isPresented: $showRecordWarning) {
             Button("Clear") { startRecording(clearingMacro: true) }
             Button("Keep") { startRecording(clearingMacro: false) }
@@ -599,7 +604,7 @@ struct InstanceContentView: View {
             // "input and output", and a pair of arrows read as swap or sync.
             IOButton(
                 tint: isRemote ? Color.accentColor : (controlActiveState == .inactive ? Color.secondary : Color.primary),
-                action: { bridge.openIO() }
+                action: { bridge.showIODialog = true }
             )
             .help(isRemote
                 ? "IO — \(bridge.ioMode): \(bridge.ioLabel) (click to change)"

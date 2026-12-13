@@ -26,11 +26,11 @@ import (
 // known are the paths under the instance root, and also the only leading path
 // elements that are not an instance id — which is what lets /control be read
 // as this machine's control page rather than as a machine that isn't here.
-var known = map[string]bool{"control": true, "view": true, "menu": true, "io": true, "status": true, "pob.js": true, streamPath: true}
+var known = map[string]bool{"control": true, "view": true, "menu": true, "status": true, "pob.js": true, streamPath: true}
 
 // nested are the two of them with paths of their own underneath: the menu's
 // buttons and the IO page's config and pictures.
-var nested = map[string]bool{"menu": true, "io": true}
+var nested = map[string]bool{"menu": true}
 
 func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 	head, rest := splitHead(r.URL.Path)
@@ -49,8 +49,6 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case head == "menu":
 		s.serveMenu(w, r, rest)
-	case head == "io":
-		s.serveIO(w, r, rest)
 	case head == "control":
 		serveAsset(w, r, "text/html; charset=utf-8", controlPage)
 	case head == "view":

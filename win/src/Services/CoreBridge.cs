@@ -144,6 +144,45 @@ public static class CoreBridge
         Notify("stream.toggle", new Dictionary<string, object?>());
     }
 
+    // A question for the Go core from the IO dialog — its config, a camera
+    // picture, the list of cameras. `op` is one of config, set, devices,
+    // detect, probe, raw and frame (see ioShell.request in the core). The
+    // answer comes back on the UI thread: the core's io.reply params, or an
+    // error. The params are only good for the length of the call — copy out
+    // what is to be kept.
+    //
+    // This line only carries notifications from the shell, so the question is
+    // one with an id in it and the answer is a notification with the same id.
+    private static readonly Dictionary<int, Action<JsonElement?, string?>> IoRequests = new();
+    private static int _ioRequestSeq;
+
+    public static void IoRequest(string op, Dictionary<string, object?>? parameters,
+                                 Action<JsonElement?, string?> reply)
+    {
+        int id;
+        lock (IoRequests)
+        {
+            id = ++_ioRequestSeq;
+            IoRequests[id] = reply;
+        }
+        parameters ??= new Dictionary<string, object?>();
+        parameters["id"] = id;
+        parameters["op"] = op;
+        Notify("io.request", parameters);
+    }
+
+    private static void IoReply(JsonElement? parameters)
+    {
+        int id = (int)MemberDouble(parameters, "id", 0);
+        Action<JsonElement?, string?>? reply;
+        lock (IoRequests)
+        {
+            if (!IoRequests.Remove(id, out reply)) return;
+        }
+        string error = MemberString(parameters, "error", "");
+        reply(parameters, error.Length > 0 ? error : null);
+    }
+
     // ── dispatch (UI thread) ────────────────────────────────────────────────
 
     private static double MemberDouble(JsonElement? obj, string name, double fallback)
@@ -343,6 +382,40 @@ public static class CoreBridge
                 if (id != null) RespondEmpty(id);
                 break;
 
+            // Where the frame comes from and the clicks go, as the core has it
+            // now: what the IO button is tinted by, and what the IO dialog's
+            // pictures are of.
+            case "io.state":
+            {
+                string mode = MemberString(parameters, "mode", "local");
+                AppState.SetIOState(mode, MemberString(parameters, "label", ""));
+                Pob.Views.IODialog.ModeChanged(mode);
+                break;
+            }
+
+            case "io.reply":
+                IoReply(parameters);
+                break;
+
+            // The IO button pressed from somewhere else — the menu page,
+            // `pob io open`. Answered before the dialog goes up, since it is
+            // modal. The file buttons the same call can name are not this
+            // shell's to open yet.
+            case "ui.open":
+            {
+                string what = MemberString(parameters, "what", "");
+                if (what == "io")
+                {
+                    if (id != null) RespondEmpty(id);
+                    AppState.ShowIODialog();
+                }
+                else if (id != null)
+                {
+                    RespondError(id, $"nothing to open called {what}");
+                }
+                break;
+            }
+
             case "ui.alert":
                 // Answered before the dialog goes up: it is modal, and the core
                 // is not waiting on it — it has already given up on whatever it
@@ -428,6 +501,10 @@ public static class CoreBridge
         reader.Start();
 
         AppLogger.Event($"CoreBridge: pob-core started ({binary})");
+
+        // What the IO button is tinted by. The core says it whenever it
+        // changes, but the first time can be before anybody here was listening.
+        Notify("io.query", new Dictionary<string, object?>());
     }
 
     private static void ReadLoop(Process process)

@@ -90,7 +90,16 @@ final class PobInstance: NSObject, ObservableObject {
         window.titleVisibility = .hidden
         window.title = "Pob \(AppDelegate.version)"
         window.toolbarStyle = .unifiedCompact
+        window.titlebarSeparatorStyle = .none
         installTitlebarBacking(on: window)
+        hideFrameBackground(on: window)
+        // The system's shadow is off, with the menu showing or not. On a titled
+        // window it is also where the hairline just inside the frame comes
+        // from, and down the left, right and bottom edges that line is a border
+        // drawn around a hole: it frames the desktop underneath as if it were
+        // Pob's own content. The shadow outside the frame is drawn by Pob
+        // instead — see OuterShadowWindow and updateOuterShadow.
+        window.hasShadow = false
 
         if isFullscreen {
             applyFullscreenStyle(to: window)
@@ -145,6 +154,17 @@ final class PobInstance: NSObject, ObservableObject {
                 self?.saveWindowFrame()
                 self?.bridge.windowGeometryChanged()
             },
+            // The frame restyles itself as the window takes and gives up key,
+            // which is exactly when the line under the toolbar shows.
+            nc.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self] _ in
+                self?.hideFrameBackground(on: window)
+            },
+            nc.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) { [weak self] _ in
+                self?.hideFrameBackground(on: window)
+            },
+            nc.addObserver(forName: NSWindow.didResizeNotification, object: window, queue: .main) { [weak self] _ in
+                self?.updateOuterShadow()
+            },
             nc.addObserver(forName: NSWindow.didEndLiveResizeNotification, object: window, queue: .main) { [weak self] _ in
                 self?.saveWindowFrame()
                 self?.bridge.windowGeometryChanged()
@@ -153,9 +173,11 @@ final class PobInstance: NSObject, ObservableObject {
             // object) alive after close, so stop the Go core explicitly
             // rather than relying on deinit.
             nc.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
+                self?.outerShadow.detach()
                 self?.shutdown()
             },
         ]
+        updateOuterShadow()
 
         // Seed the pixel→screen mapping and the box the cursor is held inside
         // from the window as it stands, so both are right before the first
@@ -182,6 +204,22 @@ final class PobInstance: NSObject, ObservableObject {
 
         updateClickThroughPolling()
         updateIgnoresMouseEvents()
+    }
+
+    // MARK: - Shadow
+
+    private let outerShadow = OuterShadowWindow()
+
+    /// Shows Pob's own shadow around the frame, or takes it away: there is one
+    /// while the window has a titlebar, and none with the menu hidden or in
+    /// fullscreen, where nothing of Pob's is meant to be on the screen.
+    private func updateOuterShadow() {
+        guard let window else { return }
+        if isMenuHidden || isFullscreen {
+            outerShadow.detach()
+        } else {
+            outerShadow.fit(to: window)
+        }
     }
 
     // MARK: - Fullscreen
@@ -243,7 +281,6 @@ final class PobInstance: NSObject, ObservableObject {
             window.isMovable = true
             window.level = .floating
             window.collectionBehavior = []
-            window.hasShadow = true
             if let frame {
                 window.setFrame(frame, display: true)
             } else {
@@ -255,7 +292,9 @@ final class PobInstance: NSObject, ObservableObject {
 
         window.isOpaque = false
         window.backgroundColor = NSColor.clear
+        window.hasShadow = false
         window.invalidateShadow()
+        updateOuterShadow()
 
         bridge.windowGeometryChanged()
         updateClickThroughPolling()
@@ -382,8 +421,14 @@ final class PobInstance: NSObject, ObservableObject {
         // reason — see disable_compositor_shadow in linux-x11/src/main.c. An
         // overlay that is a hole punched over somebody else's desktop has no
         // business casting a shadow into the hole.
-        window.hasShadow = !hidden
+        //
+        // The system's shadow is off with the menu showing too (see
+        // attach(window:)), so this only has to hold it off across the
+        // styleMask change; what comes and goes with the menu is Pob's own
+        // shadow, which is drawn outside the frame and nowhere else.
+        window.hasShadow = false
         window.invalidateShadow()
+        updateOuterShadow()
 
         // The frame moved even though the content did not, and the two are
         // measured against each other everywhere downstream.
@@ -404,7 +449,9 @@ final class PobInstance: NSObject, ObservableObject {
         hiddenToolbar = nil
         window.toolbarStyle = .unifiedCompact
         window.toolbar?.isVisible = true
+        window.titlebarSeparatorStyle = .none
         installTitlebarBacking(on: window)
+        hideFrameBackground(on: window)
     }
 
     /// Gives the titlebar a solid fill of its own.
@@ -425,6 +472,24 @@ final class PobInstance: NSObject, ObservableObject {
         let backing = TitlebarBackingView(frame: titlebar.bounds)
         backing.autoresizingMask = [.width, .height]
         titlebar.addSubview(backing, positioned: .below, relativeTo: nil)
+    }
+
+    /// Takes away the line under the toolbar.
+    ///
+    /// `titlebarSeparatorStyle = .none` is the documented way to ask, and is
+    /// asked, but it is not where this line comes from: while the window is key
+    /// the frame's own background layer draws a hairline and a soft edge just
+    /// below the titlebar, onto the top of the content. Over a window's own
+    /// content that is a divider; here it is one more border on the hole. The
+    /// layer has nothing else to show — the window's background is clear — so
+    /// it is hidden whole. It is found by its class name because AppKit gives
+    /// it no other handle, and when a future AppKit names it differently this
+    /// does nothing and the line is simply back.
+    private func hideFrameBackground(on window: NSWindow) {
+        guard let layers = window.contentView?.superview?.layer?.sublayers else { return }
+        for layer in layers where String(describing: type(of: layer)) == "CUIWindowFrameLayer" {
+            layer.isHidden = true
+        }
     }
 
     /// The dot's hit box in screen coordinates. With the menu hidden the frame

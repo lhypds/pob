@@ -23,7 +23,7 @@ import (
 // Manager is the instance's IO: the config in io.json, and the source and
 // operator running for it. It is the bridge's IO (bridge.SetIO), so the agent,
 // the MCP tools and the Pob server all reach the remote through the calls they
-// already make — and the Pob server's /io page edits the config through it.
+// already make — and the shell's IO dialog edits the config through it.
 type Manager struct {
 	dir  string
 	logf func(string, ...any)
@@ -191,7 +191,7 @@ func (m *Manager) notSelf(cfg Config) error {
 	return nil
 }
 
-// SetJSON is Set for the page: the body it POSTs.
+// SetJSON is Set for a config that arrives as JSON — from the dialog, or the CLI.
 func (m *Manager) SetJSON(data []byte) error {
 	cfg := m.Config()
 	if err := json.Unmarshal(data, &cfg); err != nil {
@@ -401,7 +401,7 @@ func Encode(img *image.RGBA, opts bridge.ShotOptions, cursor *Point) (bridge.Sho
 }
 
 // RawFrame is the camera picture before straightening, as a JPEG no wider than
-// maxWidth — what the calibration page lays its corners over.
+// maxWidth — what the IO dialog lays its corners over.
 func (m *Manager) RawFrame(maxWidth, quality int) ([]byte, int, int, error) {
 	src, _ := m.current()
 	if src == nil {

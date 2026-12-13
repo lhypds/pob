@@ -3,6 +3,7 @@
 #include "app_logger.h"
 #include "content_view.h"
 #include "frame_channel.h"
+#include "io_dialog.h"
 #include "launch_service.h"
 #include "mouse_service.h"
 #include "screenshot_service.h"
@@ -204,6 +205,57 @@ void core_bridge_toggle_stream(void) {
     notify("stream.toggle", add_nothing, NULL);
 }
 
+// ── the IO dialog's questions ───────────────────────────────────────────────
+
+typedef struct {
+    CoreBridgeIOReply reply;
+    gpointer data;
+} IORequest;
+
+// The questions still waiting for their io.reply, by id. Main thread only.
+static GHashTable *io_requests = NULL;
+static gint64 io_request_seq = 0;
+
+void core_bridge_io_request(const char *op, JsonObject *params, CoreBridgeIOReply reply, gpointer data) {
+    if (!io_requests)
+        io_requests = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_free);
+    gint64 id = ++io_request_seq;
+    IORequest *req = g_new0(IORequest, 1);
+    req->reply = reply;
+    req->data = data;
+    g_hash_table_insert(io_requests, GINT_TO_POINTER((gint)id), req);
+
+    if (!params) params = json_object_new();
+    json_object_set_int_member(params, "id", id);
+    json_object_set_string_member(params, "op", op);
+    JsonObject *root = json_object_new();
+    json_object_set_string_member(root, "jsonrpc", "2.0");
+    json_object_set_string_member(root, "method", "io.request");
+    json_object_set_object_member(root, "params", params);
+
+    JsonNode *node = json_node_new(JSON_NODE_OBJECT);
+    json_node_take_object(node, root);
+    JsonGenerator *gen = json_generator_new();
+    json_generator_set_root(gen, node);
+    gchar *json = json_generator_to_data(gen, NULL);
+    write_line(json);
+    g_free(json);
+    g_object_unref(gen);
+    json_node_unref(node);
+}
+
+static void io_reply(JsonObject *params) {
+    if (!params || !io_requests) return;
+    gint id = (gint)json_object_get_int_member_with_default(params, "id", 0);
+    IORequest *req = g_hash_table_lookup(io_requests, GINT_TO_POINTER(id));
+    if (!req) return;
+    CoreBridgeIOReply reply = req->reply;
+    gpointer data = req->data;
+    g_hash_table_remove(io_requests, GINT_TO_POINTER(id));
+    const gchar *error = json_object_get_string_member_with_default(params, "error", NULL);
+    if (reply) reply(params, error, data);
+}
+
 // ── dispatch (main thread) ──────────────────────────────────────────────────
 
 static double member_double(JsonObject *obj, const char *name, double fallback) {
@@ -390,6 +442,36 @@ static void dispatch(JsonObject *msg) {
         app_set_recording(params && json_object_get_boolean_member_with_default(params, "recording", FALSE));
         if (id) core_bridge_respond_empty(id);
 
+    // Where the frame comes from and the clicks go, as the core has it now:
+    // what the IO button is tinted by, and what the IO dialog's pictures are of.
+    } else if (g_str_equal(method, "io.state")) {
+        const gchar *mode = params
+            ? json_object_get_string_member_with_default(params, "mode", "local")
+            : "local";
+        const gchar *label = params
+            ? json_object_get_string_member_with_default(params, "label", "")
+            : "";
+        app_set_io_state(mode, label);
+        io_dialog_mode_changed(mode);
+
+    } else if (g_str_equal(method, "io.reply")) {
+        io_reply(params);
+
+    // The IO button pressed from somewhere else — the menu page, `pob io open`.
+    // The file buttons the same call can name are not this shell's to open yet.
+    } else if (g_str_equal(method, "ui.open")) {
+        const gchar *what = params
+            ? json_object_get_string_member_with_default(params, "what", "")
+            : "";
+        if (g_str_equal(what, "io")) {
+            io_dialog_show();
+            if (id) core_bridge_respond_empty(id);
+        } else if (id) {
+            gchar *msg_text = g_strdup_printf("nothing to open called %s", what);
+            core_bridge_respond_error(id, msg_text);
+            g_free(msg_text);
+        }
+
     } else if (g_str_equal(method, "ui.alert")) {
         const gchar *title = params
             ? json_object_get_string_member_with_default(params, "title", "Pob")
@@ -514,6 +596,10 @@ void core_bridge_start(void) {
 
     app_logger_event("CoreBridge: pob-core started (%s)", binary);
     g_free(binary);
+
+    // What the IO button is tinted by. The core says it whenever it changes,
+    // but the first time can be before anybody here was listening.
+    notify("io.query", add_nothing, NULL);
 }
 
 void core_bridge_stop(void) {

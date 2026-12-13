@@ -87,6 +87,10 @@ void app_set_server_url(const char *url);
 // Where the live video stream answers (…/live.ts, for VLC), or NULL while it is
 // off — what the Stream button lights up for and copies. Also from core_bridge.
 void app_set_stream_url(const char *url);
+// Where the frame comes from and the clicks go — "local", "pob" or "hardware" —
+// and what the remote is in a few words: what the IO button is tinted by and
+// says. Also from core_bridge.
+void app_set_io_state(const char *mode, const char *label);
 void app_set_targeting(gboolean targeting);  // also syncs toolbar + click-through
 void app_set_cropping(gboolean cropping);
 // Takes the headerbar off the window and puts it back — the "Hide Menu" button

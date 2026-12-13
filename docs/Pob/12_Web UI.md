@@ -2,7 +2,7 @@
 Web UI
 ======
 
-Five pages, served from the machine's own address, so a phone on the same
+Four pages, served from the machine's own address, so a phone on the same
 network can drive it and a spare screen can watch it with nothing installed on
 either.
 
@@ -11,10 +11,9 @@ http://192.168.1.40:8033                    what is running here
 http://192.168.1.40:8033/pb-a703/control    drive the machine
 http://192.168.1.40:8033/pb-a703/view       watch it
 http://192.168.1.40:8033/pb-a703/menu       press the toolbar
-http://192.168.1.40:8033/pb-a703/io         where the frame comes from and the clicks go
 ```
 
-Since one instance runs, the last four answer without the instance in the path
+Since one instance runs, the last three answer without the instance in the path
 as well — `http://192.168.1.40:8033/control`.
 
 
@@ -26,7 +25,7 @@ The page for when all you remember is the machine. Three boxes:
 - **Instance** — what `pob status` prints: the instance ID, root, psl,
   whether a session is executing, whether recording is on, the MCP server, and
   the port this one is on.
-- **Pages** — the control, view, menu and IO pages, as links to follow.
+- **Pages** — the control, view and menu pages, as links to follow.
 - **Endpoints** — what to call rather than visit. The machine's address appears
   twice, once per method, since a `GET` there is a picture of it and a `POST`
   is a command to it. One click selects a whole address to copy.
@@ -170,7 +169,8 @@ state as JSON, which `/status` carries too as `ui`. The actions are the
 buttons' names: `settings`, `instance`, `logs`, `log`, `applog`, `macro`,
 `record`, `execute` (stop, when it is running), `target`, `crop`,
 `screenshot`, `stream`, `clickthrough`, `lock`, `reset`, `fullscreen` and
-`menu` (hide or show it). The IO button is a link to the IO page.
+`menu` (hide or show it), and `io`, which puts up the [IO](18_IO.md) dialog in
+the window on the machine — IO is set there, not from a page.
 
 The buttons that open a file open it on the machine, in the editor its
 `settings.json` names — which is what pressing them does. Target and Crop turn
@@ -187,23 +187,12 @@ reads as locked here, and a press from here flips from where the window really
 is. The state is reread every couple of seconds.
 
 
-IO
---
-
-Where this instance's frame comes from and where its clicks go — the window,
-another Pob, or a camera and a pico-hid board — and, for the camera, the
-calibration that straightens its picture into the screen it is looking at:
-four corners to drag over the camera's picture, two lens sliders, and the
-result beside them as the agent will see it. What the toolbar's **IO** button
-opens. The whole of it is in [IO](18_IO.md).
-
-
 Where they come from
 --------------------
 
-All five are served by the [Pob Server](09_Server.md), so `"server": false`
+All four are served by the [Pob Server](09_Server.md), so `"server": false`
 takes them down with the rest of it. They live in `server/public/` —
-`index.html`, `control.html`, `view.html`, `menu.html`, `io.html` — compiled
+`index.html`, `control.html`, `view.html`, `menu.html` — compiled
 into `pob-core`.
 
 The control and view pages share `pob.js`: the send queue, the text field, the
@@ -225,4 +214,4 @@ See also
 - [Operation API](10_Operation%20API.md) — what the pages send and fetch
 - [Pob Keyboard](13_Keyboard.md) — the same thing as a desktop app
 - [UI](02_UI.md) — the toolbar the menu page is a copy of
-- [IO](18_IO.md) — the IO page in full
+- [IO](18_IO.md) — what the menu page's IO button opens on the machine

@@ -122,6 +122,7 @@ func main() {
 	shellIO := &ioShell{br: br, cfg: cfg, io: io, rec: macroRecorder{runner: runner, cfg: cfg}, maxWidth: 1600, quality: 70}
 	client.Handle("io.watch", shellIO.watch)
 	client.Handle("io.input", shellIO.input)
+	client.Handle("io.request", shellIO.request)
 	// Asked for again by a shell that has just come up, since the first
 	// io.state can go out before it is listening.
 	client.Handle("io.query", func(map[string]any) { br.NotifyIOState(stateMap(io.State())) })
@@ -174,8 +175,8 @@ func main() {
 			IO:  stateMap(io.State()),
 		}
 	})
-	// The IO page edits io.json through the server, and the menu page presses
-	// the toolbar through it — see server/io.go and server/menu.go.
+	// The server asks the IO only whose frame it is serving, and the menu page
+	// presses the toolbar through it — see server/io.go and server/menu.go.
 	srv.SetIO(ioControl{m: io})
 	// Its own addresses, so a source pointed back at this instance is refused
 	// rather than becoming a frame of a frame.
@@ -227,19 +228,6 @@ func main() {
 		toggleStream(!srv.Streaming())
 	})
 	srv.SetMenu(&menu{ui: ui, br: br, runner: runner, srv: srv, io: io, stream: toggleStream})
-
-	// The toolbar's IO button opens the IO page in the browser; the shell asks
-	// here for the address, since the server knows it and the shell does not.
-	client.Handle("io.open", func(map[string]any) {
-		url := srv.URL()
-		if url == "" {
-			br.ShowAlert("IO needs the Pob server", `The IO page is served by the Pob server, which is off — set "server": true in settings.json.`)
-			return
-		}
-		if err := br.OpenURL(url + "/io"); err != nil {
-			applog.Errorf("IO: cannot open the page: %v", err)
-		}
-	})
 
 	// The control server lets the `pob` CLI drive this instance; it always
 	// runs, on an ephemeral port advertised in <instance>/instance.json.

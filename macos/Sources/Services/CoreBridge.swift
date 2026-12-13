@@ -45,6 +45,13 @@ final class CoreBridge: ObservableObject {
     /// remote's own pixels — the space a click on it is sent back in.
     @Published var ioFrame: CGImage?
     @Published var ioFrameSource = CGSize.zero
+    /// Whether the IO dialog is up. Set by the toolbar's IO button, and by the
+    /// Go core (ui.open "io") for the menu page and `pob io open`.
+    @Published var showIODialog = false
+    /// The IO dialog's questions still waiting for their io.reply, by id.
+    private var ioRequests: [Int: (Result<[String: Any], IORequestError>) -> Void] = [:]
+    private var ioRequestSeq = 0
+    private let ioRequestLock = NSLock()
     /// Decoding a JPEG is not main-thread work; a serial queue keeps the frames
     /// in order.
     private let decodeQueue = DispatchQueue(label: "corebridge.decode", qos: .userInteractive)
@@ -189,12 +196,27 @@ final class CoreBridge: ObservableObject {
         notify(method: "stream.toggle", params: [:])
     }
 
-    /// Toolbar IO button: the Go core opens the IO page — a page on the Pob
-    /// server, where the mode is picked and a camera is calibrated — through
-    /// ui.openURL, or says why it cannot.
-    func openIO() {
-        notify(method: "io.open", params: [:])
+    /// Asks the Go core something for the IO dialog — its config, a camera
+    /// picture, the list of cameras — and hands back the answer on the main
+    /// thread. `op` is one of config, set, devices, detect, probe and raw; see
+    /// ioShell.request in the core.
+    ///
+    /// This line only carries notifications from the shell, so the question is
+    /// one with an id in it and the answer is an io.reply notification with the
+    /// same id. A failure comes back as the reply's "error".
+    func ioRequest(_ op: String, _ params: [String: Any] = [:], completion: @escaping (Result<[String: Any], IORequestError>) -> Void) {
+        ioRequestLock.lock()
+        ioRequestSeq += 1
+        let id = ioRequestSeq
+        ioRequests[id] = completion
+        ioRequestLock.unlock()
+        var body = params
+        body["id"] = id
+        body["op"] = op
+        notify(method: "io.request", params: body)
     }
+
+    struct IORequestError: Error { let message: String }
 
     /// Asks the Go core to say the IO state again — for a view that came up
     /// after the first io.state went out.
@@ -301,6 +323,20 @@ final class CoreBridge: ObservableObject {
                 if mode == "local" {
                     self.ioFrame = nil
                     self.ioFrameSource = .zero
+                }
+            }
+
+        case "io.reply":
+            guard let replyID = params["id"] as? Int else { return }
+            ioRequestLock.lock()
+            let completion = ioRequests.removeValue(forKey: replyID)
+            ioRequestLock.unlock()
+            guard let completion else { return }
+            DispatchQueue.main.async {
+                if let message = params["error"] as? String {
+                    completion(.failure(IORequestError(message: message)))
+                } else {
+                    completion(.success(params))
                 }
             }
 
@@ -446,12 +482,14 @@ final class CoreBridge: ObservableObject {
             requestUI(.crop, on: params["on"] as? Bool ?? false)
             if let id { respond(id: id, result: [:]) }
 
-        // The file buttons: what each opens is the settings service's to know.
+        // The buttons that open something: a file, which is the settings
+        // service's to know, or the IO dialog, which is the view's.
         case "ui.open":
             let what = params["what"] as? String ?? ""
-            let known = ["settings", "instance", "logs", "log", "applog", "macro"].contains(what)
+            let known = ["settings", "instance", "logs", "log", "applog", "macro", "io"].contains(what)
             DispatchQueue.main.async {
                 switch what {
+                case "io": self.showIODialog = true
                 case "settings": self.settings.openSettingsFile()
                 case "instance": self.settings.openInstanceFolder()
                 case "logs": self.settings.openLogsFolder()
@@ -463,15 +501,6 @@ final class CoreBridge: ObservableObject {
             }
             if let id {
                 if known { respond(id: id, result: [:]) } else { respondError(id: id, message: "nothing to open called \(what)") }
-            }
-
-        case "ui.openURL":
-            let address = params["url"] as? String ?? ""
-            if let url = URL(string: address), url.scheme != nil {
-                DispatchQueue.main.async { NSWorkspace.shared.open(url) }
-                if let id { respond(id: id, result: [:]) }
-            } else if let id {
-                respondError(id: id, message: "not an address: \(address)")
             }
 
         case "ui.alert":

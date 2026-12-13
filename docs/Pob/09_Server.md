@@ -81,10 +81,6 @@ Five pages sit around it, all part of the [Web UI](12_Web%20UI.md):
 - **`/pb-a703/menu`** — the toolbar, every button of it, as a page. A `POST`
   to `/pb-a703/menu/<action>` presses one — `lock`, `record`, `execute`,
   `screenshot`, `fullscreen`, … — and answers with the toolbar's state.
-- **`/pb-a703/io`** — where the frame comes from and the clicks go: this
-  window, another Pob, or a camera and a pico-hid board, with the camera's
-  calibration — see [IO](18_IO.md). `/pb-a703/io/config` is the setting as
-  JSON, read with a `GET` and written with a `POST`.
 
 `/pb-a703/live.ts` is the live video stream — MPEG-TS for VLC and other
 players — while the toolbar's [Stream](17_Stream.md) button has it on, and a

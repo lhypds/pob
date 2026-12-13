@@ -1,0 +1,1031 @@
+#include "io_dialog.h"
+
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <json-glib/json-glib.h>
+
+#include "app.h"
+#include "core_bridge.h"
+
+#define PICTURE_W 300
+#define PICTURE_H 188
+#define HANDLE_R 9.0
+#define REFRESH_MS 500
+
+typedef struct {
+    GtkWidget *dialog;
+    GtkWidget *state_label;
+    GtkWidget *mode_btn[3];
+    GtkWidget *hint;
+    GtkWidget *pob_box, *hw_box, *cal_box;
+
+    GtkWidget *pob_url, *probe_btn;
+
+    GtkWidget *kind_btn[2];
+    GtkWidget *device_row, *device_combo, *list_btn;
+    GtkWidget *camera_row, *size, *fps;
+    GtkWidget *url_row, *in_url;
+    GtkWidget *screen_w, *screen_h;
+    GtkWidget *out_url, *cmd_combo, *mouse_scale;
+
+    GtkWidget *cal_status;
+    GtkWidget *raw_area, *out_area, *out_caption;
+    GtkWidget *detect_btn;
+    GtkWidget *k1, *k2;
+
+    GtkWidget *note;
+
+    // The config as the core last gave it, edited in place on Apply so what
+    // the form does not show goes back as it came.
+    JsonObject *config;
+    // The ids behind the camera combo's rows, in order; row 0 is "" — the
+    // first camera.
+    GPtrArray *device_ids;
+    GPtrArray *found_ids, *found_labels;
+
+    int mode;        // index into MODES: what the form has picked
+    int kind;        // index into KINDS
+    gchar *applied;  // the mode on the machine, which is what the pictures are of
+    double corners[4][2];
+
+    GdkPixbuf *raw, *out;
+    gchar *raw_empty, *out_empty;
+    int dragging;
+    gboolean loaded, raw_busy, out_busy;
+    guint timer;
+    guint gen;
+} IODialog;
+
+static IODialog *D = NULL;
+// Every dialog has its own number, handed to the core's answers as their user
+// data: an answer that arrives after its dialog has gone, or for the one
+// before this, finds a number that is not the current one and is dropped.
+static guint generation = 0;
+
+static const char *const MODES[3] = {"local", "pob", "hardware"};
+static const char *const MODE_LABELS[3] = {"Local", "Pob", "Hardware"};
+static const char *const MODE_HINTS[3] = {
+    "The window: the frame is what the window stands over, and the clicks are this machine's. The default.",
+    "Another Pob's view and control, by its address. The frame is read from it, and every click and key is sent to it.",
+    "A camera pointed at a screen and a pico-hid board plugged into the machine behind it. The camera's picture is straightened into that screen's own pixels.",
+};
+static const char *const KINDS[2] = {"webcam", "url"};
+static const char *const KIND_LABELS[2] = {"Webcam", "Image URL"};
+static const char *const CMD_KEYS[2] = {"gui", "ctrl"};
+static const double DEFAULT_CORNERS[4][2] = {{0.1, 0.1}, {0.9, 0.1}, {0.9, 0.9}, {0.1, 0.9}};
+static const char *const CORNER_LABELS[4] = {"TL", "TR", "BR", "BL"};
+
+static gboolean alive(gpointer data) {
+    return D != NULL && D->gen == GPOINTER_TO_UINT(data);
+}
+
+static gboolean applied_is(const char *mode) {
+    return D->applied != NULL && g_str_equal(D->applied, mode);
+}
+
+// ── small helpers ───────────────────────────────────────────────────────────
+
+static void say(const char *text, gboolean bad) {
+    gtk_label_set_text(GTK_LABEL(D->note), text ? text : "");
+    GtkStyleContext *ctx = gtk_widget_get_style_context(D->note);
+    if (bad)
+        gtk_style_context_add_class(ctx, "pob-recording");
+    else
+        gtk_style_context_remove_class(ctx, "pob-recording");
+}
+
+static gchar *entry_text(GtkWidget *entry) {
+    return g_strstrip(g_strdup(gtk_entry_get_text(GTK_ENTRY(entry))));
+}
+
+static JsonObject *child_object(JsonObject *obj, const char *name) {
+    if (!json_object_has_member(obj, name) ||
+        !JSON_NODE_HOLDS_OBJECT(json_object_get_member(obj, name)))
+        json_object_set_object_member(obj, name, json_object_new());
+    return json_object_get_object_member(obj, name);
+}
+
+static const char *str_member(JsonObject *obj, const char *name, const char *fallback) {
+    if (!obj || !json_object_has_member(obj, name)) return fallback;
+    JsonNode *node = json_object_get_member(obj, name);
+    if (!JSON_NODE_HOLDS_VALUE(node) || json_node_get_value_type(node) != G_TYPE_STRING) return fallback;
+    return json_node_get_string(node);
+}
+
+static double num_member(JsonObject *obj, const char *name, double fallback) {
+    if (!obj || !json_object_has_member(obj, name)) return fallback;
+    JsonNode *node = json_object_get_member(obj, name);
+    if (!JSON_NODE_HOLDS_VALUE(node)) return fallback;
+    GType type = json_node_get_value_type(node);
+    if (type != G_TYPE_INT64 && type != G_TYPE_DOUBLE) return fallback;
+    return json_node_get_double(node);
+}
+
+static JsonObject *obj_member(JsonObject *obj, const char *name) {
+    if (!obj || !json_object_has_member(obj, name)) return NULL;
+    JsonNode *node = json_object_get_member(obj, name);
+    return JSON_NODE_HOLDS_OBJECT(node) ? json_node_get_object(node) : NULL;
+}
+
+static JsonArray *arr_member(JsonObject *obj, const char *name) {
+    if (!obj || !json_object_has_member(obj, name)) return NULL;
+    JsonNode *node = json_object_get_member(obj, name);
+    return JSON_NODE_HOLDS_ARRAY(node) ? json_node_get_array(node) : NULL;
+}
+
+static void set_entry_number(GtkWidget *entry, double value) {
+    gchar buf[G_ASCII_DTOSTR_BUF_SIZE];
+    if (value == floor(value))
+        g_snprintf(buf, sizeof buf, "%d", (int)value);
+    else
+        g_ascii_formatd(buf, sizeof buf, "%g", value);
+    gtk_entry_set_text(GTK_ENTRY(entry), buf);
+}
+
+static void clear_pixbuf(GdkPixbuf **slot) {
+    if (*slot) g_object_unref(*slot);
+    *slot = NULL;
+}
+
+static void set_text(gchar **slot, const char *text) {
+    g_free(*slot);
+    *slot = g_strdup(text ? text : "");
+}
+
+// The dialog is as big as what it is showing needs and no bigger: asking for
+// 1×1 has GTK settle on the natural size of whatever is visible now.
+static void fit_dialog(void) {
+    gtk_window_resize(GTK_WINDOW(D->dialog), 1, 1);
+}
+
+static void update_visibility(void) {
+    gtk_label_set_text(GTK_LABEL(D->hint), MODE_HINTS[D->mode]);
+    gtk_widget_set_visible(D->pob_box, D->mode == 1);
+    gtk_widget_set_visible(D->hw_box, D->mode == 2);
+    gtk_widget_set_visible(D->cal_box, D->mode == 2);
+    gtk_widget_set_visible(D->device_row, D->kind == 0);
+    gtk_widget_set_visible(D->camera_row, D->kind == 0);
+    gtk_widget_set_visible(D->url_row, D->kind == 1);
+    fit_dialog();
+}
+
+// ── the cameras ─────────────────────────────────────────────────────────────
+
+static gchar *selected_device(void) {
+    int row = gtk_combo_box_get_active(GTK_COMBO_BOX(D->device_combo));
+    if (row < 0 || (guint)row >= D->device_ids->len) return g_strdup("");
+    return g_strdup(g_ptr_array_index(D->device_ids, row));
+}
+
+// Rebuilds the combo: the first camera, the ones found, and the one io.json
+// names even when it is not plugged in right now.
+static void set_device(const char *id) {
+    gtk_combo_box_text_remove_all(GTK_COMBO_BOX_TEXT(D->device_combo));
+    g_ptr_array_set_size(D->device_ids, 0);
+    g_ptr_array_add(D->device_ids, g_strdup(""));
+    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(D->device_combo), "first camera");
+    int active = 0;
+    for (guint i = 0; i < D->found_ids->len; i++) {
+        const char *found = g_ptr_array_index(D->found_ids, i);
+        if (!*found) continue;
+        if (id && g_str_equal(found, id)) active = (int)D->device_ids->len;
+        g_ptr_array_add(D->device_ids, g_strdup(found));
+        gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(D->device_combo),
+                                       g_ptr_array_index(D->found_labels, i));
+    }
+    if (id && *id && active == 0) {
+        active = (int)D->device_ids->len;
+        g_ptr_array_add(D->device_ids, g_strdup(id));
+        gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(D->device_combo), id);
+    }
+    gtk_combo_box_set_active(GTK_COMBO_BOX(D->device_combo), active);
+}
+
+static void on_devices(JsonObject *reply, const char *error, gpointer data) {
+    if (!alive(data)) return;
+    gtk_widget_set_sensitive(D->list_btn, TRUE);
+    if (error) {
+        gchar *msg = g_strdup_printf("Cannot list cameras: %s", error);
+        say(msg, TRUE);
+        g_free(msg);
+        return;
+    }
+    g_ptr_array_set_size(D->found_ids, 0);
+    g_ptr_array_set_size(D->found_labels, 0);
+    JsonArray *list = arr_member(reply, "devices");
+    for (guint i = 0; list && i < json_array_get_length(list); i++) {
+        JsonNode *node = json_array_get_element(list, i);
+        if (!JSON_NODE_HOLDS_OBJECT(node)) continue;
+        JsonObject *dev = json_node_get_object(node);
+        const char *id = str_member(dev, "id", "");
+        const char *name = str_member(dev, "name", id);
+        g_ptr_array_add(D->found_ids, g_strdup(id));
+        g_ptr_array_add(D->found_labels,
+                        g_str_equal(id, name) ? g_strdup(name) : g_strdup_printf("%s [%s]", name, id));
+    }
+    gchar *current = selected_device();
+    set_device(current);
+    g_free(current);
+    if (D->found_ids->len == 0)
+        say("No camera was found — plug one in, and check ffmpeg is installed.", TRUE);
+}
+
+static void load_devices(void) {
+    gtk_widget_set_sensitive(D->list_btn, FALSE);
+    core_bridge_io_request("devices", NULL, on_devices, GUINT_TO_POINTER(D->gen));
+}
+
+static void on_list_clicked(GtkButton *b, gpointer d) {
+    (void)b; (void)d;
+    load_devices();
+}
+
+// ── form <-> config ─────────────────────────────────────────────────────────
+
+static void fill(JsonObject *cfg) {
+    if (D->config) json_object_unref(D->config);
+    D->config = json_object_ref(cfg);
+
+    const char *mode = str_member(cfg, "mode", "local");
+    D->mode = 0;
+    for (int i = 0; i < 3; i++)
+        if (g_str_equal(mode, MODES[i])) D->mode = i;
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(D->mode_btn[D->mode]), TRUE);
+
+    gtk_entry_set_text(GTK_ENTRY(D->pob_url), str_member(obj_member(cfg, "pob"), "url", ""));
+
+    JsonObject *hw = obj_member(cfg, "hardware");
+    JsonObject *in = obj_member(hw, "input");
+    JsonObject *out = obj_member(hw, "output");
+
+    D->kind = g_str_equal(str_member(in, "kind", "webcam"), "url") ? 1 : 0;
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(D->kind_btn[D->kind]), TRUE);
+    set_device(str_member(in, "device", ""));
+    gtk_entry_set_text(GTK_ENTRY(D->size), str_member(in, "size", ""));
+    double fps = num_member(in, "fps", 0);
+    if (fps > 0)
+        set_entry_number(D->fps, fps);
+    else
+        gtk_entry_set_text(GTK_ENTRY(D->fps), "");
+    gtk_entry_set_text(GTK_ENTRY(D->in_url), str_member(in, "url", ""));
+
+    double sw = 1920, sh = 1080;
+    JsonArray *screen = arr_member(in, "screen");
+    if (screen && json_array_get_length(screen) == 2) {
+        sw = json_array_get_double_element(screen, 0);
+        sh = json_array_get_double_element(screen, 1);
+    }
+    set_entry_number(D->screen_w, sw);
+    set_entry_number(D->screen_h, sh);
+
+    gtk_range_set_value(GTK_RANGE(D->k1), num_member(in, "k1", 0));
+    gtk_range_set_value(GTK_RANGE(D->k2), num_member(in, "k2", 0));
+
+    memcpy(D->corners, DEFAULT_CORNERS, sizeof D->corners);
+    JsonArray *corners = arr_member(in, "corners");
+    if (corners && json_array_get_length(corners) == 4) {
+        for (guint i = 0; i < 4; i++) {
+            JsonNode *node = json_array_get_element(corners, i);
+            if (!JSON_NODE_HOLDS_OBJECT(node)) continue;
+            D->corners[i][0] = num_member(json_node_get_object(node), "x", DEFAULT_CORNERS[i][0]);
+            D->corners[i][1] = num_member(json_node_get_object(node), "y", DEFAULT_CORNERS[i][1]);
+        }
+    }
+
+    gtk_entry_set_text(GTK_ENTRY(D->out_url), str_member(out, "url", ""));
+    gtk_combo_box_set_active(GTK_COMBO_BOX(D->cmd_combo),
+                             g_str_equal(str_member(out, "cmd_key", "gui"), "ctrl") ? 1 : 0);
+    double scale = num_member(out, "mouse_scale", 1);
+    set_entry_number(D->mouse_scale, scale > 0 ? scale : 1);
+
+    update_visibility();
+    gtk_widget_queue_draw(D->raw_area);
+}
+
+// Writes the form into the kept config and hands it back.
+static JsonObject *read_form(void) {
+    JsonObject *cfg = D->config;
+    json_object_set_string_member(cfg, "mode", MODES[D->mode]);
+
+    gchar *text = entry_text(D->pob_url);
+    json_object_set_string_member(child_object(cfg, "pob"), "url", text);
+    g_free(text);
+
+    JsonObject *hw = child_object(cfg, "hardware");
+    JsonObject *in = child_object(hw, "input");
+    JsonObject *out = child_object(hw, "output");
+
+    json_object_set_string_member(in, "kind", KINDS[D->kind]);
+    text = selected_device();
+    json_object_set_string_member(in, "device", text);
+    g_free(text);
+    text = entry_text(D->size);
+    json_object_set_string_member(in, "size", text);
+    g_free(text);
+    text = entry_text(D->fps);
+    json_object_set_int_member(in, "fps", atoi(text));
+    g_free(text);
+    text = entry_text(D->in_url);
+    json_object_set_string_member(in, "url", text);
+    g_free(text);
+
+    JsonArray *screen = json_array_new();
+    text = entry_text(D->screen_w);
+    json_array_add_int_element(screen, atoi(text));
+    g_free(text);
+    text = entry_text(D->screen_h);
+    json_array_add_int_element(screen, atoi(text));
+    g_free(text);
+    json_object_set_array_member(in, "screen", screen);
+
+    JsonArray *corners = json_array_new();
+    for (int i = 0; i < 4; i++) {
+        JsonObject *point = json_object_new();
+        json_object_set_double_member(point, "x", D->corners[i][0]);
+        json_object_set_double_member(point, "y", D->corners[i][1]);
+        json_array_add_object_element(corners, point);
+    }
+    json_object_set_array_member(in, "corners", corners);
+    json_object_set_double_member(in, "k1", gtk_range_get_value(GTK_RANGE(D->k1)));
+    json_object_set_double_member(in, "k2", gtk_range_get_value(GTK_RANGE(D->k2)));
+
+    text = entry_text(D->out_url);
+    json_object_set_string_member(out, "url", text);
+    g_free(text);
+    int cmd = gtk_combo_box_get_active(GTK_COMBO_BOX(D->cmd_combo));
+    json_object_set_string_member(out, "cmd_key", CMD_KEYS[cmd == 1 ? 1 : 0]);
+    text = entry_text(D->mouse_scale);
+    double scale = g_ascii_strtod(text, NULL);
+    g_free(text);
+    json_object_set_double_member(out, "mouse_scale", scale > 0 ? scale : 1);
+    return cfg;
+}
+
+// ── state ───────────────────────────────────────────────────────────────────
+
+static void set_applied(const char *mode) {
+    set_text(&D->applied, mode);
+    if (!applied_is("hardware")) {
+        clear_pixbuf(&D->raw);
+        clear_pixbuf(&D->out);
+        set_text(&D->raw_empty, "Apply to see the camera.");
+        set_text(&D->out_empty, "Apply to see the frame.");
+        gtk_label_set_text(GTK_LABEL(D->out_caption), "straightened");
+    }
+    gtk_widget_queue_draw(D->raw_area);
+    gtk_widget_queue_draw(D->out_area);
+}
+
+static void show_state(JsonObject *state) {
+    if (!state) return;
+    const char *mode = str_member(state, "mode", "local");
+    const char *label = str_member(state, "label", "");
+    const char *detail = str_member(state, "detail", "");
+    const char *error = str_member(state, "error", "");
+    int width = (int)num_member(state, "width", 0);
+    int height = (int)num_member(state, "height", 0);
+
+    GString *text = g_string_new(mode);
+    if (*label) g_string_append_printf(text, " — %s", label);
+    if (width > 0) g_string_append_printf(text, " — %d×%d", width, height);
+    gtk_label_set_text(GTK_LABEL(D->state_label), text->str);
+    g_string_free(text, TRUE);
+    gtk_widget_set_tooltip_text(D->state_label, *detail ? detail : NULL);
+
+    gtk_label_set_text(GTK_LABEL(D->cal_status), *error ? error : detail);
+    GtkStyleContext *ctx = gtk_widget_get_style_context(D->cal_status);
+    if (*error)
+        gtk_style_context_add_class(ctx, "pob-recording");
+    else
+        gtk_style_context_remove_class(ctx, "pob-recording");
+
+    set_applied(mode);
+}
+
+// ── the pictures ────────────────────────────────────────────────────────────
+
+static GdkPixbuf *decode_image(JsonObject *reply) {
+    const char *encoded = str_member(reply, "image", "");
+    if (!*encoded) return NULL;
+    gsize len = 0;
+    guchar *bytes = g_base64_decode(encoded, &len);
+    GdkPixbufLoader *loader = gdk_pixbuf_loader_new();
+    GdkPixbuf *pixbuf = NULL;
+    if (gdk_pixbuf_loader_write(loader, bytes, len, NULL) && gdk_pixbuf_loader_close(loader, NULL)) {
+        pixbuf = gdk_pixbuf_loader_get_pixbuf(loader);
+        if (pixbuf) g_object_ref(pixbuf);
+    } else {
+        gdk_pixbuf_loader_close(loader, NULL);
+    }
+    g_object_unref(loader);
+    g_free(bytes);
+    return pixbuf;
+}
+
+static void on_raw(JsonObject *reply, const char *error, gpointer data) {
+    if (!alive(data)) return;
+    D->raw_busy = FALSE;
+    if (!applied_is("hardware")) return;
+    GdkPixbuf *pixbuf = error ? NULL : decode_image(reply);
+    if (pixbuf) {
+        clear_pixbuf(&D->raw);
+        D->raw = pixbuf;
+        set_text(&D->raw_empty, "");
+    } else {
+        gchar *msg = g_strdup_printf("No camera picture%s%s", error ? ": " : ".", error ? error : "");
+        set_text(&D->raw_empty, msg);
+        g_free(msg);
+    }
+    gtk_widget_queue_draw(D->raw_area);
+}
+
+static void on_out(JsonObject *reply, const char *error, gpointer data) {
+    if (!alive(data)) return;
+    D->out_busy = FALSE;
+    if (!applied_is("hardware")) return;
+    GdkPixbuf *pixbuf = error ? NULL : decode_image(reply);
+    if (pixbuf) {
+        clear_pixbuf(&D->out);
+        D->out = pixbuf;
+        set_text(&D->out_empty, "");
+        int sw = (int)num_member(reply, "sourceWidth", 0);
+        int sh = (int)num_member(reply, "sourceHeight", 0);
+        if (sw > 0) {
+            gchar *caption = g_strdup_printf("straightened — %d×%d", sw, sh);
+            gtk_label_set_text(GTK_LABEL(D->out_caption), caption);
+            g_free(caption);
+        }
+    } else {
+        gchar *msg = g_strdup_printf("No frame%s%s", error ? ": " : ".", error ? error : "");
+        set_text(&D->out_empty, msg);
+        g_free(msg);
+    }
+    gtk_widget_queue_draw(D->out_area);
+}
+
+static JsonObject *picture_params(void) {
+    int scale = gtk_widget_get_scale_factor(D->dialog);
+    JsonObject *params = json_object_new();
+    json_object_set_int_member(params, "maxWidth", PICTURE_W * (scale > 0 ? scale : 1));
+    json_object_set_int_member(params, "quality", 70);
+    return params;
+}
+
+// Both pictures, refetched while the dialog is up and the machine is in
+// hardware mode, one request of each in flight at a time: the camera's so it
+// can be aimed with the corners over it, the straightened one so the corners
+// can be judged.
+static gboolean refresh_pictures(gpointer data) {
+    (void)data;
+    if (!D || !D->loaded || !applied_is("hardware")) return G_SOURCE_CONTINUE;
+    if (!D->raw_busy) {
+        D->raw_busy = TRUE;
+        core_bridge_io_request("raw", picture_params(), on_raw, GUINT_TO_POINTER(D->gen));
+    }
+    if (!D->out_busy) {
+        D->out_busy = TRUE;
+        core_bridge_io_request("frame", picture_params(), on_out, GUINT_TO_POINTER(D->gen));
+    }
+    return G_SOURCE_CONTINUE;
+}
+
+// Where a picture sits inside its black box: fitted, centred.
+static gboolean fit_rect(GtkWidget *area, GdkPixbuf *pixbuf, double *x, double *y, double *w, double *h) {
+    if (!pixbuf) return FALSE;
+    double aw = gtk_widget_get_allocated_width(area);
+    double ah = gtk_widget_get_allocated_height(area);
+    double pw = gdk_pixbuf_get_width(pixbuf);
+    double ph = gdk_pixbuf_get_height(pixbuf);
+    if (aw <= 0 || ah <= 0 || pw <= 0 || ph <= 0) return FALSE;
+    double scale = MIN(aw / pw, ah / ph);
+    *w = pw * scale;
+    *h = ph * scale;
+    *x = (aw - *w) / 2;
+    *y = (ah - *h) / 2;
+    return TRUE;
+}
+
+static void draw_picture(GtkWidget *area, cairo_t *cr, GdkPixbuf *pixbuf, const char *empty) {
+    double aw = gtk_widget_get_allocated_width(area);
+    double ah = gtk_widget_get_allocated_height(area);
+    cairo_set_source_rgb(cr, 0, 0, 0);
+    cairo_paint(cr);
+
+    double x, y, w, h;
+    if (fit_rect(area, pixbuf, &x, &y, &w, &h)) {
+        cairo_save(cr);
+        cairo_translate(cr, x, y);
+        cairo_scale(cr, w / gdk_pixbuf_get_width(pixbuf), h / gdk_pixbuf_get_height(pixbuf));
+        gdk_cairo_set_source_pixbuf(cr, pixbuf, 0, 0);
+        cairo_paint(cr);
+        cairo_restore(cr);
+    }
+    if (empty && *empty) {
+        PangoLayout *layout = gtk_widget_create_pango_layout(area, empty);
+        pango_layout_set_width(layout, (int)((aw - 16) * PANGO_SCALE));
+        pango_layout_set_wrap(layout, PANGO_WRAP_WORD_CHAR);
+        pango_layout_set_alignment(layout, PANGO_ALIGN_CENTER);
+        int tw, th;
+        pango_layout_get_pixel_size(layout, &tw, &th);
+        cairo_set_source_rgba(cr, 1, 1, 1, 0.8);
+        cairo_move_to(cr, 8, (ah - th) / 2);
+        pango_cairo_show_layout(cr, layout);
+        g_object_unref(layout);
+    }
+}
+
+static gboolean on_raw_draw(GtkWidget *area, cairo_t *cr, gpointer data) {
+    (void)data;
+    draw_picture(area, cr, D->raw, D->raw_empty);
+    double x, y, w, h;
+    if (!fit_rect(area, D->raw, &x, &y, &w, &h)) return FALSE;
+
+    // The quad: white over black so it reads on any picture.
+    for (int i = 0; i < 4; i++) {
+        double px = x + D->corners[i][0] * w, py = y + D->corners[i][1] * h;
+        if (i == 0)
+            cairo_move_to(cr, px, py);
+        else
+            cairo_line_to(cr, px, py);
+    }
+    cairo_close_path(cr);
+    cairo_set_source_rgba(cr, 0, 0, 0, 0.7);
+    cairo_set_line_width(cr, 3);
+    cairo_stroke_preserve(cr);
+    cairo_set_source_rgb(cr, 1, 1, 1);
+    cairo_set_line_width(cr, 1.5);
+    cairo_stroke(cr);
+
+    cairo_select_font_face(cr, "sans-serif", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
+    cairo_set_font_size(cr, 8);
+    for (int i = 0; i < 4; i++) {
+        double px = x + D->corners[i][0] * w, py = y + D->corners[i][1] * h;
+        cairo_arc(cr, px, py, HANDLE_R, 0, 2 * G_PI);
+        cairo_set_source_rgba(cr, 1, 1, 1, 0.9);
+        cairo_fill_preserve(cr);
+        cairo_set_source_rgb(cr, 0, 0, 0);
+        cairo_set_line_width(cr, 1.5);
+        cairo_stroke(cr);
+        cairo_text_extents_t ext;
+        cairo_text_extents(cr, CORNER_LABELS[i], &ext);
+        cairo_move_to(cr, px - ext.width / 2 - ext.x_bearing, py - ext.height / 2 - ext.y_bearing);
+        cairo_show_text(cr, CORNER_LABELS[i]);
+    }
+    return FALSE;
+}
+
+static gboolean on_out_draw(GtkWidget *area, cairo_t *cr, gpointer data) {
+    (void)data;
+    draw_picture(area, cr, D->out, D->out_empty);
+    return FALSE;
+}
+
+// ── apply ───────────────────────────────────────────────────────────────────
+
+static void on_set(JsonObject *reply, const char *error, gpointer data) {
+    // The low bit of the data says whether the apply was the dialog's own
+    // doing; the rest is the dialog's number.
+    gboolean quiet = GPOINTER_TO_UINT(data) & 1;
+    if (!alive(GUINT_TO_POINTER(GPOINTER_TO_UINT(data) >> 1))) return;
+    gtk_dialog_set_response_sensitive(GTK_DIALOG(D->dialog), GTK_RESPONSE_APPLY, TRUE);
+    if (error) {
+        say(error, TRUE);
+        return;
+    }
+    // Only what the core holds, not the form: fields typed since are not
+    // thrown away by an apply that a corner drop made.
+    JsonObject *cfg = obj_member(reply, "config");
+    if (cfg) {
+        json_object_ref(cfg);
+        json_object_unref(D->config);
+        D->config = cfg;
+    }
+    show_state(obj_member(reply, "state"));
+    if (!quiet)
+        say(applied_is("local") ? "Back to the window." : "Applied — the frame now comes from the remote.", FALSE);
+    if (applied_is("hardware") && D->found_ids->len == 0) load_devices();
+    refresh_pictures(NULL);
+}
+
+// Writes the form to the machine. Quiet when it is the dialog's own doing — a
+// corner dropped, a lens slider let go — rather than the Apply button.
+static void apply(gboolean quiet) {
+    if (!D->loaded) return;
+    JsonObject *params = json_object_new();
+    json_object_set_object_member(params, "config", json_object_ref(read_form()));
+    gtk_dialog_set_response_sensitive(GTK_DIALOG(D->dialog), GTK_RESPONSE_APPLY, FALSE);
+    core_bridge_io_request("set", params, on_set, GUINT_TO_POINTER((D->gen << 1) | (quiet ? 1 : 0)));
+}
+
+static void on_config(JsonObject *reply, const char *error, gpointer data) {
+    if (!alive(data)) return;
+    if (error) {
+        gchar *msg = g_strdup_printf("Cannot read the IO config: %s", error);
+        say(msg, TRUE);
+        g_free(msg);
+        return;
+    }
+    JsonObject *cfg = obj_member(reply, "config");
+    if (!cfg) return;
+    fill(cfg);
+    D->loaded = TRUE;
+    gtk_dialog_set_response_sensitive(GTK_DIALOG(D->dialog), GTK_RESPONSE_APPLY, TRUE);
+    show_state(obj_member(reply, "state"));
+    if (D->mode == 2) load_devices();
+    refresh_pictures(NULL);
+}
+
+// ── the other Pob ───────────────────────────────────────────────────────────
+
+static void on_probe(JsonObject *reply, const char *error, gpointer data) {
+    if (!alive(data)) return;
+    gtk_widget_set_sensitive(D->probe_btn, TRUE);
+    if (error) {
+        say(error, TRUE);
+        return;
+    }
+    gchar *msg = g_strdup_printf("Found %s at %s.", str_member(reply, "instance", "a Pob"),
+                                 str_member(reply, "url", ""));
+    say(msg, FALSE);
+    g_free(msg);
+}
+
+static void on_probe_clicked(GtkButton *b, gpointer d) {
+    (void)b; (void)d;
+    JsonObject *params = json_object_new();
+    gchar *url = entry_text(D->pob_url);
+    json_object_set_string_member(params, "url", url);
+    g_free(url);
+    gtk_widget_set_sensitive(D->probe_btn, FALSE);
+    core_bridge_io_request("probe", params, on_probe, GUINT_TO_POINTER(D->gen));
+}
+
+// ── calibration ─────────────────────────────────────────────────────────────
+
+static gboolean on_raw_press(GtkWidget *area, GdkEventButton *event, gpointer data) {
+    (void)data;
+    double x, y, w, h;
+    if (event->button != 1 || !fit_rect(area, D->raw, &x, &y, &w, &h)) return FALSE;
+    // The nearest handle within reach is the one taken.
+    int best = -1;
+    double best_d = HANDLE_R * 2.5;
+    for (int i = 0; i < 4; i++) {
+        double d = hypot(x + D->corners[i][0] * w - event->x, y + D->corners[i][1] * h - event->y);
+        if (d <= best_d) {
+            best_d = d;
+            best = i;
+        }
+    }
+    D->dragging = best;
+    return TRUE;
+}
+
+static gboolean on_raw_motion(GtkWidget *area, GdkEventMotion *event, gpointer data) {
+    (void)data;
+    double x, y, w, h;
+    if (D->dragging < 0 || !fit_rect(area, D->raw, &x, &y, &w, &h)) return FALSE;
+    // A little past the picture's edge is allowed: a screen corner the camera
+    // just misses is still a corner.
+    D->corners[D->dragging][0] = CLAMP((event->x - x) / w, -0.2, 1.2);
+    D->corners[D->dragging][1] = CLAMP((event->y - y) / h, -0.2, 1.2);
+    gtk_widget_queue_draw(area);
+    return TRUE;
+}
+
+// A drop applies on its own while the machine is in hardware mode, so the
+// straightened picture beside it shows the result as it is made.
+static gboolean on_raw_release(GtkWidget *area, GdkEventButton *event, gpointer data) {
+    (void)area; (void)event; (void)data;
+    if (D->dragging < 0) return FALSE;
+    D->dragging = -1;
+    if (applied_is("hardware")) apply(TRUE);
+    return TRUE;
+}
+
+static gboolean on_lens_release(GtkWidget *scale, GdkEventButton *event, gpointer data) {
+    (void)scale; (void)event; (void)data;
+    if (D && applied_is("hardware")) apply(TRUE);
+    return FALSE;
+}
+
+static void on_reset_clicked(GtkButton *b, gpointer d) {
+    (void)b; (void)d;
+    memcpy(D->corners, DEFAULT_CORNERS, sizeof D->corners);
+    gtk_widget_queue_draw(D->raw_area);
+}
+
+static void on_detect(JsonObject *reply, const char *error, gpointer data) {
+    if (!alive(data)) return;
+    gtk_widget_set_sensitive(D->detect_btn, TRUE);
+    if (error) {
+        say(error, TRUE);
+        return;
+    }
+    JsonArray *corners = arr_member(reply, "corners");
+    if (!corners || json_array_get_length(corners) != 4) {
+        say("Auto-detect did not find four corners.", TRUE);
+        return;
+    }
+    for (guint i = 0; i < 4; i++) {
+        JsonNode *node = json_array_get_element(corners, i);
+        if (!JSON_NODE_HOLDS_OBJECT(node)) continue;
+        D->corners[i][0] = num_member(json_node_get_object(node), "x", D->corners[i][0]);
+        D->corners[i][1] = num_member(json_node_get_object(node), "y", D->corners[i][1]);
+    }
+    gtk_widget_queue_draw(D->raw_area);
+    say("Corners set to the brightest region — drag them to fit, then Apply.", FALSE);
+    if (applied_is("hardware")) apply(TRUE);
+}
+
+static void on_detect_clicked(GtkButton *b, gpointer d) {
+    (void)b; (void)d;
+    gtk_widget_set_sensitive(D->detect_btn, FALSE);
+    core_bridge_io_request("detect", NULL, on_detect, GUINT_TO_POINTER(D->gen));
+}
+
+// ── building ────────────────────────────────────────────────────────────────
+
+static void on_mode_toggled(GtkToggleButton *button, gpointer data) {
+    if (!D || !gtk_toggle_button_get_active(button)) return;
+    D->mode = GPOINTER_TO_INT(data);
+    update_visibility();
+}
+
+static void on_kind_toggled(GtkToggleButton *button, gpointer data) {
+    if (!D || !gtk_toggle_button_get_active(button)) return;
+    D->kind = GPOINTER_TO_INT(data);
+    update_visibility();
+}
+
+// A row of radio buttons drawn as one segmented control.
+static GtkWidget *segments(const char *const labels[], int count, GtkWidget *out[], GCallback toggled) {
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_style_context_add_class(gtk_widget_get_style_context(box), "linked");
+    GtkWidget *first = NULL;
+    for (int i = 0; i < count; i++) {
+        GtkWidget *btn = gtk_radio_button_new_with_label_from_widget(
+            first ? GTK_RADIO_BUTTON(first) : NULL, labels[i]);
+        if (!first) first = btn;
+        gtk_toggle_button_set_mode(GTK_TOGGLE_BUTTON(btn), FALSE);
+        g_signal_connect(btn, "toggled", toggled, GINT_TO_POINTER(i));
+        gtk_box_pack_start(GTK_BOX(box), btn, TRUE, TRUE, 0);
+        out[i] = btn;
+    }
+    return box;
+}
+
+static GtkWidget *hint_label(const char *text) {
+    GtkWidget *label = gtk_label_new(text);
+    gtk_label_set_line_wrap(GTK_LABEL(label), TRUE);
+    gtk_label_set_xalign(GTK_LABEL(label), 0);
+    gtk_label_set_max_width_chars(GTK_LABEL(label), 80);
+    gtk_style_context_add_class(gtk_widget_get_style_context(label), "dim-label");
+    return label;
+}
+
+// One labelled row: the name on the left, whatever it sets beside it.
+static GtkWidget *row(GtkWidget *parent, const char *name) {
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    GtkWidget *label = gtk_label_new(name);
+    gtk_label_set_xalign(GTK_LABEL(label), 1);
+    gtk_widget_set_size_request(label, 80, -1);
+    gtk_style_context_add_class(gtk_widget_get_style_context(label), "dim-label");
+    gtk_box_pack_start(GTK_BOX(box), label, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(parent), box, FALSE, FALSE, 0);
+    return box;
+}
+
+static GtkWidget *entry(GtkWidget *parent, const char *placeholder, int width_chars, gboolean expand) {
+    GtkWidget *e = gtk_entry_new();
+    gtk_entry_set_placeholder_text(GTK_ENTRY(e), placeholder);
+    if (width_chars > 0) gtk_entry_set_width_chars(GTK_ENTRY(e), width_chars);
+    gtk_box_pack_start(GTK_BOX(parent), e, expand, expand, 0);
+    return e;
+}
+
+static GtkWidget *picture(GtkWidget *parent, const char *caption, GtkWidget **caption_out, GCallback draw) {
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+    GtkWidget *area = gtk_drawing_area_new();
+    gtk_widget_set_size_request(area, PICTURE_W, PICTURE_H);
+    g_signal_connect(area, "draw", draw, NULL);
+    GtkWidget *label = hint_label(caption);
+    gtk_box_pack_start(GTK_BOX(box), area, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(box), label, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(parent), box, TRUE, TRUE, 0);
+    if (caption_out) *caption_out = label;
+    return area;
+}
+
+static GtkWidget *lens_scale(GtkWidget *parent, const char *name) {
+    GtkWidget *r = row(parent, name);
+    GtkWidget *scale = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, -0.5, 0.5, 0.005);
+    gtk_scale_set_digits(GTK_SCALE(scale), 3);
+    gtk_scale_set_value_pos(GTK_SCALE(scale), GTK_POS_RIGHT);
+    gtk_range_set_value(GTK_RANGE(scale), 0);
+    g_signal_connect(scale, "button-release-event", G_CALLBACK(on_lens_release), NULL);
+    gtk_box_pack_start(GTK_BOX(r), scale, TRUE, TRUE, 0);
+    return scale;
+}
+
+static void on_response(GtkDialog *dialog, gint response, gpointer data) {
+    (void)data;
+    if (response == GTK_RESPONSE_APPLY) {
+        apply(FALSE);
+        return;
+    }
+    gtk_widget_destroy(GTK_WIDGET(dialog));
+}
+
+static void on_destroy(GtkWidget *widget, gpointer data) {
+    (void)widget; (void)data;
+    if (!D) return;
+    if (D->timer) g_source_remove(D->timer);
+    if (D->config) json_object_unref(D->config);
+    g_ptr_array_unref(D->device_ids);
+    g_ptr_array_unref(D->found_ids);
+    g_ptr_array_unref(D->found_labels);
+    clear_pixbuf(&D->raw);
+    clear_pixbuf(&D->out);
+    g_free(D->raw_empty);
+    g_free(D->out_empty);
+    g_free(D->applied);
+    g_free(D);
+    D = NULL;
+}
+
+void io_dialog_show(void) {
+    if (D) {
+        gtk_window_present(GTK_WINDOW(D->dialog));
+        return;
+    }
+    D = g_new0(IODialog, 1);
+    D->gen = ++generation;
+    D->dragging = -1;
+    D->applied = g_strdup("local");
+    D->raw_empty = g_strdup("Apply to see the camera.");
+    D->out_empty = g_strdup("Apply to see the frame.");
+    D->device_ids = g_ptr_array_new_with_free_func(g_free);
+    D->found_ids = g_ptr_array_new_with_free_func(g_free);
+    D->found_labels = g_ptr_array_new_with_free_func(g_free);
+    memcpy(D->corners, DEFAULT_CORNERS, sizeof D->corners);
+
+    D->dialog = gtk_dialog_new_with_buttons(
+        "IO", g_state.window, GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
+        "Close", GTK_RESPONSE_CLOSE, "Apply", GTK_RESPONSE_APPLY, NULL);
+    gtk_dialog_set_default_response(GTK_DIALOG(D->dialog), GTK_RESPONSE_APPLY);
+    gtk_dialog_set_response_sensitive(GTK_DIALOG(D->dialog), GTK_RESPONSE_APPLY, FALSE);
+    gtk_window_set_resizable(GTK_WINDOW(D->dialog), FALSE);
+    g_signal_connect(D->dialog, "response", G_CALLBACK(on_response), NULL);
+    g_signal_connect(D->dialog, "destroy", G_CALLBACK(on_destroy), NULL);
+
+    // The dialog is as tall as the mode it is showing needs — nothing scrolls
+    // — up to what the screen has: the hardware form is taller than a small
+    // display (the microVM's is 768 high), and only then does it scroll.
+    GtkWidget *scroller = gtk_scrolled_window_new(NULL, NULL);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroller), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(scroller), TRUE);
+    gtk_scrolled_window_set_propagate_natural_width(GTK_SCROLLED_WINDOW(scroller), TRUE);
+    int room = 600;
+    GdkDisplay *display = gtk_widget_get_display(GTK_WIDGET(g_state.window));
+    GdkWindow *parent_window = gtk_widget_get_window(GTK_WIDGET(g_state.window));
+    GdkMonitor *monitor = parent_window
+        ? gdk_display_get_monitor_at_window(display, parent_window)
+        : gdk_display_get_primary_monitor(display);
+    if (monitor) {
+        GdkRectangle area;
+        gdk_monitor_get_workarea(monitor, &area);
+        // Less the dialog's own buttons and the window manager's titlebar.
+        room = MAX(300, area.height - 130);
+    }
+    gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(scroller), room);
+    gtk_box_pack_start(GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(D->dialog))), scroller, TRUE, TRUE, 0);
+
+    GtkWidget *content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+    gtk_container_set_border_width(GTK_CONTAINER(content), 16);
+    gtk_container_add(GTK_CONTAINER(scroller), content);
+
+    D->state_label = gtk_label_new("");
+    gtk_label_set_xalign(GTK_LABEL(D->state_label), 1);
+    gtk_label_set_ellipsize(GTK_LABEL(D->state_label), PANGO_ELLIPSIZE_MIDDLE);
+    gtk_style_context_add_class(gtk_widget_get_style_context(D->state_label), "dim-label");
+    gtk_box_pack_start(GTK_BOX(content), D->state_label, FALSE, FALSE, 0);
+
+    gtk_box_pack_start(GTK_BOX(content),
+                       segments(MODE_LABELS, 3, D->mode_btn, G_CALLBACK(on_mode_toggled)),
+                       FALSE, FALSE, 0);
+    D->hint = hint_label(MODE_HINTS[0]);
+    gtk_box_pack_start(GTK_BOX(content), D->hint, FALSE, FALSE, 0);
+
+    // Pob.
+    D->pob_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    GtkWidget *r = row(D->pob_box, "Address");
+    D->pob_url = entry(r, "http://192.168.1.41:8033/pb-a703", 0, TRUE);
+    D->probe_btn = gtk_button_new_with_label("Check");
+    g_signal_connect(D->probe_btn, "clicked", G_CALLBACK(on_probe_clicked), NULL);
+    gtk_box_pack_start(GTK_BOX(r), D->probe_btn, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(D->pob_box),
+                       hint_label("The other machine's instance address — what its toolbar badge copies and `pob status` prints. Its frame is read from there and every click and key is sent there."),
+                       FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(content), D->pob_box, FALSE, FALSE, 0);
+
+    // Hardware.
+    D->hw_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    r = row(D->hw_box, "Input");
+    gtk_box_pack_start(GTK_BOX(r), segments(KIND_LABELS, 2, D->kind_btn, G_CALLBACK(on_kind_toggled)),
+                       FALSE, FALSE, 0);
+
+    D->device_row = row(D->hw_box, "Camera");
+    D->device_combo = gtk_combo_box_text_new();
+    gtk_box_pack_start(GTK_BOX(D->device_row), D->device_combo, TRUE, TRUE, 0);
+    D->list_btn = gtk_button_new_with_label("List");
+    g_signal_connect(D->list_btn, "clicked", G_CALLBACK(on_list_clicked), NULL);
+    gtk_box_pack_start(GTK_BOX(D->device_row), D->list_btn, FALSE, FALSE, 0);
+    set_device("");
+
+    D->camera_row = row(D->hw_box, "Size / fps");
+    D->size = entry(D->camera_row, "1280x720", 12, FALSE);
+    D->fps = entry(D->camera_row, "auto", 6, FALSE);
+
+    D->url_row = row(D->hw_box, "Picture");
+    D->in_url = entry(D->url_row, "http://camera.local/snapshot.jpg — or an MJPEG stream", 0, TRUE);
+
+    r = row(D->hw_box, "Screen");
+    D->screen_w = entry(r, "1920", 8, FALSE);
+    gtk_box_pack_start(GTK_BOX(r), gtk_label_new("×"), FALSE, FALSE, 0);
+    D->screen_h = entry(r, "1080", 8, FALSE);
+    gtk_box_pack_start(GTK_BOX(D->hw_box),
+                       hint_label("The resolution of the screen the camera is looking at. The straightened frame is rendered at exactly this size, so a pixel in the frame is a pixel on that screen and a move of one is one."),
+                       FALSE, FALSE, 0);
+
+    r = row(D->hw_box, "Output");
+    D->out_url = entry(r, "http://192.168.1.50/ — the pico-hid board's API", 0, TRUE);
+
+    r = row(D->hw_box, "cmd is");
+    D->cmd_combo = gtk_combo_box_text_new();
+    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(D->cmd_combo), "GUI — Command, for a Mac behind the board");
+    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(D->cmd_combo), "CTRL — for Windows or Linux");
+    gtk_combo_box_set_active(GTK_COMBO_BOX(D->cmd_combo), 0);
+    gtk_box_pack_start(GTK_BOX(r), D->cmd_combo, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(r), gtk_label_new("scale"), FALSE, FALSE, 0);
+    D->mouse_scale = entry(r, "1", 6, FALSE);
+    gtk_widget_set_tooltip_text(D->mouse_scale, "Mouse scale: multiplies every move");
+    gtk_box_pack_start(GTK_BOX(D->hw_box),
+                       hint_label("The board is a USB mouse and keyboard to the machine it is plugged into. Turn pointer acceleration off there, so one HID unit is one pixel; the scale multiplies every move for when it is not."),
+                       FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(content), D->hw_box, FALSE, FALSE, 0);
+
+    // Calibration.
+    D->cal_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    GtkWidget *head = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    GtkWidget *title = gtk_label_new(NULL);
+    gtk_label_set_markup(GTK_LABEL(title), "<b>Calibration</b>");
+    gtk_box_pack_start(GTK_BOX(head), title, FALSE, FALSE, 0);
+    D->cal_status = gtk_label_new("");
+    gtk_label_set_xalign(GTK_LABEL(D->cal_status), 0);
+    gtk_label_set_ellipsize(GTK_LABEL(D->cal_status), PANGO_ELLIPSIZE_END);
+    gtk_box_pack_start(GTK_BOX(head), D->cal_status, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(D->cal_box), head, FALSE, FALSE, 0);
+
+    GtkWidget *pictures = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+    D->raw_area = picture(pictures, "camera — drag the corners onto the screen's", NULL, G_CALLBACK(on_raw_draw));
+    gtk_widget_add_events(D->raw_area, GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK | GDK_BUTTON1_MOTION_MASK);
+    g_signal_connect(D->raw_area, "button-press-event", G_CALLBACK(on_raw_press), NULL);
+    g_signal_connect(D->raw_area, "motion-notify-event", G_CALLBACK(on_raw_motion), NULL);
+    g_signal_connect(D->raw_area, "button-release-event", G_CALLBACK(on_raw_release), NULL);
+    D->out_area = picture(pictures, "straightened", &D->out_caption, G_CALLBACK(on_out_draw));
+    gtk_box_pack_start(GTK_BOX(D->cal_box), pictures, FALSE, FALSE, 0);
+
+    r = row(D->cal_box, "Corners");
+    D->detect_btn = gtk_button_new_with_label("Auto-detect");
+    g_signal_connect(D->detect_btn, "clicked", G_CALLBACK(on_detect_clicked), NULL);
+    gtk_box_pack_start(GTK_BOX(r), D->detect_btn, FALSE, FALSE, 0);
+    GtkWidget *reset = gtk_button_new_with_label("Reset");
+    g_signal_connect(reset, "clicked", G_CALLBACK(on_reset_clicked), NULL);
+    gtk_box_pack_start(GTK_BOX(r), reset, FALSE, FALSE, 0);
+    D->k1 = lens_scale(D->cal_box, "Lens k1");
+    D->k2 = lens_scale(D->cal_box, "Lens k2");
+    gtk_box_pack_start(GTK_BOX(D->cal_box),
+                       hint_label("Put the four corners on the four corners of the screen in the camera's picture — top-left, top-right, bottom-right, bottom-left — and the picture on the right is what the agent sees. A wide lens bows the screen's edges outward; a little negative k1 bows them back. Auto-detect finds the brightest large region, which is nearly always the screen, and is a start to nudge."),
+                       FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(content), D->cal_box, FALSE, FALSE, 0);
+
+    D->note = gtk_label_new("");
+    gtk_label_set_xalign(GTK_LABEL(D->note), 0);
+    gtk_label_set_line_wrap(GTK_LABEL(D->note), TRUE);
+    gtk_label_set_max_width_chars(GTK_LABEL(D->note), 80);
+    gtk_label_set_selectable(GTK_LABEL(D->note), TRUE);
+    gtk_box_pack_start(GTK_BOX(content), D->note, FALSE, FALSE, 0);
+
+    gtk_widget_show_all(D->dialog);
+    update_visibility();
+
+    D->timer = g_timeout_add(REFRESH_MS, refresh_pictures, NULL);
+    core_bridge_io_request("config", NULL, on_config, GUINT_TO_POINTER(D->gen));
+}
+
+void io_dialog_mode_changed(const char *mode) {
+    if (!D || !D->loaded || !mode || applied_is(mode)) return;
+    set_applied(mode);
+}

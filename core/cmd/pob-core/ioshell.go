@@ -1,6 +1,9 @@
 package main
 
 import (
+	"encoding/base64"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -199,4 +202,106 @@ func (s *ioShell) input(params map[string]any) {
 	if err != nil {
 		applog.Errorf("IO: %s failed: %v", action, err)
 	}
+}
+
+// request answers the shell's IO dialog: the toolbar's IO button puts up a
+// dialog in the window, and everything it shows and sets goes through here.
+// The params carry an "id" and an "op"; the answer is an io.reply notification
+// with the same id, and either the op's result or an "error".
+//
+//	config   -> {"config": …, "state": …}
+//	set      {"config": …} -> the same, after applying and saving it
+//	devices  -> {"devices": [{"id": …, "name": …}]}
+//	detect   -> {"corners": [{"x": …, "y": …} × 4]}
+//	probe    {"url": …} -> {"instance": …, "url": …}
+//	raw      {"maxWidth": …, "quality": …} -> {"image": base64 JPEG, "sourceWidth": …, "sourceHeight": …}
+//	frame    the same, of the frame as the agent sees it — straightened — for a
+//	         shell whose window does not show the remote frame itself
+//
+// Each runs on its own goroutine: a camera that takes seconds to open, or an
+// address that never answers, must not hold up the clicks and frames that
+// arrive on the same line.
+func (s *ioShell) request(params map[string]any) {
+	id := params["id"]
+	op, _ := params["op"].(string)
+	go func() {
+		reply, err := s.answer(op, params)
+		if reply == nil {
+			reply = map[string]any{}
+		}
+		reply["id"] = id
+		if err != nil {
+			reply["error"] = err.Error()
+		}
+		s.br.NotifyIOReply(reply)
+	}()
+}
+
+func (s *ioShell) answer(op string, params map[string]any) (map[string]any, error) {
+	current := func() map[string]any {
+		return map[string]any{"config": s.io.Config(), "state": stateMap(s.io.State())}
+	}
+	switch op {
+	case "config":
+		return current(), nil
+	case "set":
+		data, err := json.Marshal(params["config"])
+		if err != nil {
+			return nil, err
+		}
+		if err := s.io.SetJSON(data); err != nil {
+			return nil, err
+		}
+		applog.Logf("IO: set to %s from the dialog", s.io.State().Mode)
+		return current(), nil
+	case "devices":
+		list, err := s.io.Devices()
+		if err != nil {
+			return nil, err
+		}
+		if list == nil {
+			list = []pobio.Device{}
+		}
+		return map[string]any{"devices": list}, nil
+	case "detect":
+		corners, err := s.io.Detect()
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"corners": corners}, nil
+	case "probe":
+		url, _ := params["url"].(string)
+		return s.io.Probe(url)
+	case "raw", "frame":
+		width, quality := 1280, 70
+		if w, ok := params["maxWidth"].(float64); ok && w >= 1 {
+			width = int(w)
+		}
+		if q, ok := params["quality"].(float64); ok && q >= 1 && q <= 100 {
+			quality = int(q)
+		}
+		var jpeg []byte
+		var sw, sh int
+		if op == "raw" {
+			var err error
+			if jpeg, sw, sh, err = s.io.RawFrame(width, quality); err != nil {
+				return nil, err
+			}
+		} else {
+			if !s.io.Active() {
+				return nil, errors.New("IO is local — pick a mode first")
+			}
+			shot, err := s.io.CaptureShot(bridge.ShotOptions{Format: "jpeg", MaxWidth: width, Quality: quality})
+			if err != nil {
+				return nil, err
+			}
+			jpeg, sw, sh = shot.Bytes, shot.SourceWidth, shot.SourceHeight
+		}
+		return map[string]any{
+			"image":        base64.StdEncoding.EncodeToString(jpeg),
+			"sourceWidth":  sw,
+			"sourceHeight": sh,
+		}, nil
+	}
+	return nil, fmt.Errorf("no such IO request: %q", op)
 }

@@ -7,6 +7,7 @@
 #define POB_CORE_BRIDGE_H
 
 #include <glib.h>
+#include <json-glib/json-glib.h>
 
 void core_bridge_start(void); // main thread, after the window is realized
 void core_bridge_stop(void);
@@ -17,6 +18,17 @@ void core_bridge_stop_execution(void);
 void core_bridge_recording_changed(gboolean recording);
 void core_bridge_take_screenshot(void);
 void core_bridge_toggle_stream(void);
+
+// A question for the Go core from the IO dialog — its config, a camera picture,
+// the list of cameras. `op` is one of config, set, devices, detect, probe, raw
+// and frame (see ioShell.request in the core); `params` is what the op takes,
+// or NULL, and is consumed. The answer comes back on the main thread: `reply`
+// is the core's io.reply params, and `error` is non-NULL when it failed.
+//
+// This line only carries notifications from the shell, so the question is one
+// with an id in it and the answer is a notification with the same id.
+typedef void (*CoreBridgeIOReply)(JsonObject *reply, const char *error, gpointer data);
+void core_bridge_io_request(const char *op, JsonObject *params, CoreBridgeIOReply reply, gpointer data);
 
 
 // Thread-safe JSON-RPC responders, usable from the mouse worker thread.

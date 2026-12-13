@@ -8,6 +8,7 @@
 #include "carry_service.h"
 #include "content_view.h"
 #include "core_bridge.h"
+#include "io_dialog.h"
 #include "mouse_service.h"
 #include "settings_service.h"
 
@@ -1063,6 +1064,42 @@ static gboolean on_headerbar_button_press(GtkWidget *w, GdkEventButton *ev, gpoi
     return FALSE;
 }
 
+// The IO button: the two letters, like the .log button, since no icon theme
+// has anything that says "input and output". It opens the IO dialog; the core's
+// io.state is what tints it (app_set_io_state), so a mode set from a terminal
+// shows as it actually is.
+static GtkWidget *io_btn;
+
+static void on_io_clicked(GtkButton *b, gpointer d) {
+    (void)b; (void)d;
+    io_dialog_show();
+}
+
+#define IO_TOOLTIP "IO — where the frame comes from and the clicks go: this window, another Pob, or a camera and a pico-hid board"
+
+void app_set_io_state(const char *mode, const char *label) {
+    if (!io_btn) return;
+    gboolean remote = mode && *mode && !g_str_equal(mode, "local");
+    set_active_class(io_btn, "pob-active", remote);
+    if (remote) {
+        gchar *tip = g_strdup_printf("IO — %s: %s (click to change)", mode, label ? label : "");
+        gtk_widget_set_tooltip_text(io_btn, tip);
+        g_free(tip);
+    } else {
+        gtk_widget_set_tooltip_text(io_btn, IO_TOOLTIP);
+    }
+}
+
+static GtkWidget *build_io_button(void) {
+    GtkWidget *btn = gtk_button_new();
+    GtkWidget *label = gtk_label_new("IO");
+    gtk_style_context_add_class(gtk_widget_get_style_context(label), "pob-inslog-label");
+    gtk_container_add(GTK_CONTAINER(btn), label);
+    gtk_widget_set_tooltip_text(btn, IO_TOOLTIP);
+    gtk_widget_set_valign(btn, GTK_ALIGN_CENTER);
+    return btn;
+}
+
 static GtkWidget *build_inslog_button(void) {
     GtkWidget *btn = gtk_button_new();
     GtkWidget *label = gtk_label_new(".log");
@@ -1224,6 +1261,7 @@ static void build_headerbar(void) {
     g_state.crop_btn = icon_button(ICONS_CROP, "Crop");
     GtkWidget *screenshot_btn = icon_button(ICONS_SCREENSHOT, "Screenshot");
     stream_btn = icon_button(ICONS_STREAM, "Stream — live video of the frame, for VLC");
+    io_btn = build_io_button();
     g_state.clickthrough_btn = icon_button(ICONS_HAND,
                                            g_state.is_click_through
                                                ? "Click-Through On (click to disable)"
@@ -1255,6 +1293,7 @@ static void build_headerbar(void) {
     g_signal_connect(g_state.crop_btn, "clicked", G_CALLBACK(on_crop_clicked), NULL);
     g_signal_connect(screenshot_btn, "clicked", G_CALLBACK(on_screenshot_clicked), NULL);
     g_signal_connect(stream_btn, "clicked", G_CALLBACK(on_stream_clicked), NULL);
+    g_signal_connect(io_btn, "clicked", G_CALLBACK(on_io_clicked), NULL);
     g_signal_connect(g_state.clickthrough_btn, "clicked", G_CALLBACK(on_clickthrough_clicked), NULL);
     g_signal_connect(g_state.lock_btn, "clicked", G_CALLBACK(on_lock_clicked), NULL);
     g_signal_connect(reset_btn, "clicked", G_CALLBACK(on_reset_clicked), NULL);
@@ -1284,6 +1323,7 @@ static void build_headerbar(void) {
     gtk_header_bar_pack_end(GTK_HEADER_BAR(hb), reset_btn);
     gtk_header_bar_pack_end(GTK_HEADER_BAR(hb), g_state.lock_btn);
     gtk_header_bar_pack_end(GTK_HEADER_BAR(hb), g_state.clickthrough_btn);
+    gtk_header_bar_pack_end(GTK_HEADER_BAR(hb), io_btn);
     gtk_header_bar_pack_end(GTK_HEADER_BAR(hb), stream_btn);
     gtk_header_bar_pack_end(GTK_HEADER_BAR(hb), screenshot_btn);
     gtk_header_bar_pack_end(GTK_HEADER_BAR(hb), g_state.crop_btn);

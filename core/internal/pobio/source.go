@@ -22,7 +22,7 @@ import (
 // Source is where frames come from in a remote mode. Frame answers with the
 // latest picture — decoded, and for a camera already straightened — and the
 // size that picture is in. Raw is the picture before straightening, for the
-// calibration page; for a source with nothing to straighten it is the frame.
+// IO dialog; for a source with nothing to straighten it is the frame.
 type Source interface {
 	Frame(ctx context.Context) (*image.RGBA, error)
 	Raw(ctx context.Context) (*image.RGBA, error)

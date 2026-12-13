@@ -104,9 +104,9 @@ type Server struct {
 	stream   *stream
 	onStream func(streaming bool, url string, err error)
 
-	// The toolbar, for the menu page (menu.go), and the instance's IO, for the
-	// IO page (io.go). Nil until the instance hands them in; a test server has
-	// neither.
+	// The toolbar, for the menu page (menu.go), and the instance's IO, for
+	// knowing whose frame this is (io.go). Nil until the instance hands them
+	// in; a test server has neither.
 	menu Menu
 	io   IOControl
 }

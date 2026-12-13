@@ -72,7 +72,7 @@ func (m *menu) Act(action string, on *bool) (map[string]any, error) {
 	}
 	var err error
 	switch action {
-	case "settings", "instance", "logs", "log", "applog", "macro":
+	case "settings", "instance", "logs", "log", "applog", "macro", "io":
 		err = m.br.OpenUI(action)
 	case "record":
 		err = m.br.SetRecording(want(m.runner.Recording()))
@@ -129,16 +129,8 @@ func (m *menu) Act(action string, on *bool) (map[string]any, error) {
 	return state, nil
 }
 
-// ioControl presents the IO manager to the Pob server's IO page
-// (server.IOControl): the config and state as JSON, and the calibration helpers.
+// ioControl presents the IO manager to the Pob server (server.IOControl),
+// which only needs to know whose frame it is serving.
 type ioControl struct{ m *pobio.Manager }
 
-func (c ioControl) ConfigJSON() any                 { return c.m.Config() }
-func (c ioControl) StateJSON() any                  { return c.m.State() }
-func (c ioControl) SetConfigJSON(data []byte) error { return c.m.SetJSON(data) }
-func (c ioControl) RawFrame(maxWidth, quality int) ([]byte, int, int, error) {
-	return c.m.RawFrame(maxWidth, quality)
-}
-func (c ioControl) Devices() (any, error)         { return c.m.Devices() }
-func (c ioControl) Detect() (any, error)          { return c.m.Detect() }
-func (c ioControl) Probe(url string) (any, error) { return c.m.Probe(url) }
+func (c ioControl) StateJSON() any { return c.m.State() }

@@ -17,7 +17,7 @@ import (
 
 // How ffmpeg opens a camera on each platform, and how it lists them. The
 // device grammar is each capture library's own, which is why the name a user
-// picks on the page is handed through unchanged.
+// picks in the dialog is handed through unchanged.
 
 // Device is one camera the machine has.
 type Device struct {
