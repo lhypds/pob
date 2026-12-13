@@ -33,9 +33,14 @@ func cameraInputArgs(in HardwareInput) []string {
 	switch runtime.GOOS {
 	case "darwin":
 		args = append(args, "-f", "avfoundation")
-		if in.FPS > 0 {
-			args = append(args, "-framerate", strconv.Itoa(in.FPS))
+		// AVFoundation refuses a rate the camera does not list, and ffmpeg's
+		// own default is 29.97, which no Mac camera lists: without a rate
+		// here every camera fails to open. 30 is the one they all have.
+		fps := in.FPS
+		if fps <= 0 {
+			fps = 30
 		}
+		args = append(args, "-framerate", strconv.Itoa(fps))
 		if in.Size != "" {
 			args = append(args, "-video_size", in.Size)
 		}
@@ -87,6 +92,7 @@ func findFFmpegFor(HardwareInput) string {
 }
 
 var (
+	avfMode     = regexp.MustCompile(`(\d+x\d+)@\[([\d.]+) ([\d.]+)\]fps`)
 	avfDevice   = regexp.MustCompile(`\[(\d+)\]\s+(.+)$`)
 	dshowDevice = regexp.MustCompile(`"([^"]+)"\s*\((video|audio)\)`)
 )
@@ -161,4 +167,27 @@ func ffmpegListing(ffmpeg string, args ...string) string {
 	cmd.Stderr = &out
 	_ = cmd.Run()
 	return out.String()
+}
+
+// cameraError turns what ffmpeg said on its way out into something short
+// enough to show. AVFoundation's refusal of a size or rate comes with the list
+// of what the camera does take, which is the part worth keeping: it is what to
+// type into the dialog.
+func cameraError(text string) string {
+	text = strings.TrimSpace(text)
+	if strings.Contains(text, "is not supported by the device") {
+		var modes []string
+		for _, m := range avfMode.FindAllStringSubmatch(text, -1) {
+			lo, _ := strconv.ParseFloat(m[2], 64)
+			hi, _ := strconv.ParseFloat(m[3], 64)
+			modes = append(modes, fmt.Sprintf("%s at %g–%g fps", m[1], lo, hi))
+		}
+		if len(modes) > 0 {
+			return "the camera does not take that size or rate; it takes " + strings.Join(modes, ", ")
+		}
+	}
+	if len(text) > 500 {
+		text = "…" + text[len(text)-500:]
+	}
+	return text
 }

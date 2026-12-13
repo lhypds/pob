@@ -150,6 +150,9 @@ cat > "$CONTENTS/Info.plist" << PLIST
 
   <key>NSLocalNetworkUsageDescription</key>
   <string>Pob serves its remote control page to your phone or another computer on this network.</string>
+
+  <key>NSCameraUsageDescription</key>
+  <string>Pob reads a camera pointed at another computer's screen when IO is set to Hardware.</string>
 </dict>
 </plist>
 PLIST
@@ -166,6 +169,7 @@ cat > "$ENTITLEMENTS" << ENT
   <key>com.apple.security.app-sandbox</key>        <false/>
   <key>com.apple.security.network.server</key>     <true/>
   <key>com.apple.security.network.client</key>     <true/>
+  <key>com.apple.security.device.camera</key>      <true/>
 </dict>
 </plist>
 ENT

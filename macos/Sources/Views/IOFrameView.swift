@@ -187,6 +187,19 @@ final class IOFrameNSView: NSView {
     /// vocabulary Pob's keyPress takes. The names are the ones MouseService
     /// resolves on the way back out, so a key pressed here on a Pob target is
     /// the same key there.
+    /// A ⌘ shortcut is offered here before the menu bar sees it. While the
+    /// frame has focus it belongs to the remote, so it is taken here: left to
+    /// the Edit menu, ⌘C, ⌘V and the rest would stop at an item that has
+    /// nothing to act on and never be sent.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard event.type == .keyDown, window?.firstResponder === self,
+              event.modifierFlags.contains(.command) else {
+            return super.performKeyEquivalent(with: event)
+        }
+        keyDown(with: event)
+        return true
+    }
+
     override func keyDown(with event: NSEvent) {
         let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
         var mods: [String] = []

@@ -198,15 +198,12 @@ func openWebcam(in HardwareInput, ffmpeg string, hide func(*exec.Cmd)) (*webcam,
 func (w *webcam) read(stdout io.Reader) {
 	defer func() {
 		waitErr := w.cmd.Wait()
-		detail := strings.TrimSpace(w.stderr.String())
+		detail := cameraError(w.stderr.String())
 		if detail == "" && waitErr != nil {
 			detail = waitErr.Error()
 		}
 		if detail == "" {
 			detail = "ffmpeg exited"
-		}
-		if len(detail) > 500 {
-			detail = "…" + detail[len(detail)-500:]
 		}
 		err := fmt.Errorf("camera: %s", detail)
 		w.mu.Lock()
