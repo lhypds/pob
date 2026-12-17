@@ -44,6 +44,14 @@ struct IOSettingsView: View {
                     HelpButton(text: IOSettingsModel.hints[model.mode] ?? "")
                 }
 
+                // Local has no form of its own, so its description stands in
+                // the sheet rather than behind the ? alone.
+                if model.mode == "local" {
+                    Text(IOSettingsModel.hints["local"] ?? "")
+                        .font(.system(size: 12))
+                        .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if model.mode == "pob" { pobSection }
                 if model.mode == "hardware" {
                     hardwareSection
