@@ -49,6 +49,8 @@ type operator struct {
 	// Whether the board plays a drag out itself (dragKnown once it has said):
 	// firmware with "drag": true in its status takes DRAG and DRAG_TO whole.
 	dragKnown, dragTakes bool
+	// And whether it takes a recorded drag whole, as drag=x,y,t;….
+	dragPathTakes bool
 	// What scrolls have asked for and no notch has carried yet, in pixels.
 	scrollX, scrollY float64
 }
@@ -269,6 +271,7 @@ type boardState struct {
 	MouseAbsolute bool  `json:"mouse_absolute"`
 	Screen        []int `json:"screen"`
 	Drag          bool  `json:"drag"`
+	DragPath      bool  `json:"drag_path"`
 }
 
 // boardStatus asks the board for its status. Whatever it answers settles
@@ -289,7 +292,7 @@ func (o *operator) boardStatus() (boardState, error) {
 	defer resp.Body.Close()
 	ok := resp.StatusCode == http.StatusOK && json.NewDecoder(resp.Body).Decode(&st) == nil
 	o.mu.Lock()
-	o.dragKnown, o.dragTakes = true, ok && st.Drag
+	o.dragKnown, o.dragTakes, o.dragPathTakes = true, ok && st.Drag, ok && st.DragPath
 	o.mu.Unlock()
 	if !ok {
 		return boardState{}, fmt.Errorf("%s did not say whether the board positions absolutely — update its firmware", o.status)
@@ -312,6 +315,18 @@ func (o *operator) takesDrag() bool {
 	}
 	st, err := o.boardStatus()
 	return err == nil && st.Drag
+}
+
+// takesDragPath says whether the target is a board that plays a recorded drag
+// out itself, from one drag=. Only absolutely: the path is points on the
+// screen.
+func (o *operator) takesDragPath() bool {
+	if o.status == "" || o.relative || !o.takesDrag() {
+		return false
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.dragPathTakes
 }
 
 func screenText(s []int) string {
@@ -401,23 +416,104 @@ func (o *operator) dragPath(path string) error {
 		o.mu.Unlock()
 		return o.post("drag=" + path)
 	}
+	if err := o.checkBoard(); err != nil {
+		return err
+	}
+	if o.takesDragPath() {
+		// The board plays it, in its own time, from one request — and
+		// answers before it does, so it is waited out here.
+		o.mu.Lock()
+		for i := range points {
+			points[i].x, points[i].y = o.clampLocked(points[i].x, points[i].y)
+		}
+		last := points[len(points)-1]
+		o.x, o.y = last.x, last.y
+		o.mu.Unlock()
+		if err := o.post("drag=" + boardDragPath(points)); err != nil {
+			return err
+		}
+		time.Sleep(time.Duration(last.ms-points[0].ms) * time.Millisecond)
+		return nil
+	}
 	if err := o.moveTo(points[0].x, points[0].y); err != nil {
 		return err
 	}
 	if err := o.post("mouse=PRESS(0,0)"); err != nil {
 		return err
 	}
+	// Walked a point at a time, one request each. A page records a point
+	// every few milliseconds, far more often than a board answers, so a point
+	// whose time has come while an earlier one was being sent is passed over
+	// for the latest one due: the drag keeps to the time it was made in rather
+	// than falling ever further behind, and the board is asked only as often
+	// as it answers. The last point is always sent. A move that does not go
+	// through is tried again before the drag is given up — let go where it
+	// got to, the drop would land halfway.
 	started := time.Now()
-	for _, p := range points[1:] {
+	for i := 1; i < len(points); i++ {
+		p := points[i]
 		if wait := time.Duration(p.ms)*time.Millisecond - time.Since(started); wait > 0 {
 			time.Sleep(wait)
 		}
-		if err := o.moveTo(p.x, p.y); err != nil {
+		for i+1 < len(points) && time.Duration(points[i+1].ms)*time.Millisecond <= time.Since(started) {
+			i++
+			p = points[i]
+		}
+		if err := o.retryMove(p.x, p.y); err != nil {
 			_ = o.post("mouse=RELEASE(0,0)")
 			return err
 		}
 	}
 	return o.post("mouse=RELEASE(0,0)")
+}
+
+// dragMoveTries is how many times a move in the middle of a drag is sent
+// before the drag is given up.
+const dragMoveTries = 3
+
+func (o *operator) retryMove(x, y float64) error {
+	var err error
+	for try := 0; try < dragMoveTries; try++ {
+		if err = o.moveTo(x, y); err == nil {
+			return nil
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return err
+}
+
+// boardPathBytes is the most of a drag= a board is sent: it reads a request
+// of at most 8KB, headers and all.
+const boardPathBytes = 7000
+
+// boardDragPath writes a drag for a board: whole pixels, times from the first
+// point, and thinned out — fewer points, each further apart in time — until it
+// fits what the board reads. The first and the last point always stay, so the
+// drag is picked up and dropped where it was.
+func boardDragPath(points []dragPoint) string {
+	write := func(gap int) string {
+		var out strings.Builder
+		base, lastKept := points[0].ms, -1<<31
+		for i, p := range points {
+			if i != 0 && i != len(points)-1 && p.ms-lastKept < gap {
+				continue
+			}
+			lastKept = p.ms
+			if out.Len() > 0 {
+				out.WriteByte(';')
+			}
+			fmt.Fprintf(&out, "%d,%d,%d", int(math.Round(p.x)), int(math.Round(p.y)), p.ms-base)
+		}
+		return out.String()
+	}
+	gap := 0
+	for {
+		path := write(gap)
+		if len(path) <= boardPathBytes {
+			return path
+		}
+		gap = max(16, gap*2)
+	}
 }
 
 type dragPoint struct {

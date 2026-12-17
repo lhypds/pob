@@ -353,6 +353,94 @@ func TestOperatorDragsOldFirmwareStepwise(t *testing.T) {
 	}
 }
 
+// A board whose firmware takes a whole path is sent the drag in one request,
+// in whole pixels with times from the first point, and it is waited out.
+func TestOperatorSendsABoardTheWholePath(t *testing.T) {
+	got := received{status: `{"device": "pico-hid", "mouse_absolute": true, "screen": [1920, 1080], "drag": true, "drag_path": true}`}
+	srv := httptest.NewServer(http.HandlerFunc(got.handler))
+	defer srv.Close()
+	op := newOperator(srv.URL, false, "gui", false)
+	op.setBounds(1920, 1080)
+	start := time.Now()
+	if err := op.dragPath("100.4,100,500;130,110,540;5000,120,580"); err != nil {
+		t.Fatal(err)
+	}
+	if waited := time.Since(start); waited < 80*time.Millisecond {
+		t.Errorf("the drag returned after %v, before the board could have played it", waited)
+	}
+	want := []string{"drag=100,100,0;130,110,40;1919,120,80"}
+	if !reflect.DeepEqual(got.all(), want) {
+		t.Errorf("board saw %q, want %q", got.all(), want)
+	}
+	if x, y := op.position(); x != 1919 || y != 120 {
+		t.Errorf("cursor at (%d, %d), want where the drag ended", x, y)
+	}
+}
+
+// A path longer than a board reads is thinned until it fits, keeping where it
+// was picked up and where it was dropped.
+func TestBoardDragPathFits(t *testing.T) {
+	var points []dragPoint
+	for i := range 3000 {
+		points = append(points, dragPoint{float64(1000 + i%900), float64(1000 + i%700), i * 8})
+	}
+	path := boardDragPath(points)
+	if len(path) > boardPathBytes {
+		t.Fatalf("path is %d bytes", len(path))
+	}
+	parts := strings.Split(path, ";")
+	if parts[0] != "1000,1000,0" || parts[len(parts)-1] != "1299,1199,23992" {
+		t.Errorf("path runs %s … %s", parts[0], parts[len(parts)-1])
+	}
+	if len(parts) < 100 {
+		t.Errorf("thinned to %d points, more than it needed", len(parts))
+	}
+}
+
+// Walked a point at a time, a board is sent the latest point due rather than
+// every one behind it, and a move that fails is tried again rather than the
+// drag let go where it got to.
+func TestOperatorDragPathKeepsUpAndRetries(t *testing.T) {
+	var mu sync.Mutex
+	var bodies []string
+	failures := 1
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			_, _ = io.WriteString(w, boardStatus)
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		defer mu.Unlock()
+		if string(body) == "mouse=MOVE_TO(300,100)" && failures > 0 {
+			failures--
+			http.Error(w, "busy", http.StatusServiceUnavailable)
+			return
+		}
+		// Slow, as a board is: 40ms a request.
+		time.Sleep(40 * time.Millisecond)
+		bodies = append(bodies, string(body))
+	}))
+	defer srv.Close()
+	op := newOperator(srv.URL, false, "gui", false)
+	op.setBounds(1920, 1080)
+	var path []string
+	for i := range 21 {
+		path = append(path, fmt.Sprintf("%d,100,%d", 100+i*10, i*8))
+	}
+	if err := op.dragPath(strings.Join(path, ";")); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(bodies) > 12 {
+		t.Errorf("board was sent %d requests for a 160ms drag: %q", len(bodies), bodies)
+	}
+	if n := len(bodies); n < 2 || bodies[n-2] != "mouse=MOVE_TO(300,100)" || bodies[n-1] != "mouse=RELEASE(0,0)" {
+		t.Errorf("the drag did not end at its last point and let go: %q", bodies)
+	}
+}
+
 // A board that cannot put a MOVE_TO where it is meant to go is not moved at
 // all — not off by a scale, not with a button left held — and says why.
 func TestOperatorRefusesABoardThatCannotPosition(t *testing.T) {
@@ -435,7 +523,7 @@ func TestOperatorDragPathOnABoard(t *testing.T) {
 	defer srv.Close()
 	op := newOperator(srv.URL, false, "gui", false)
 	op.setBounds(1920, 1080)
-	if err := op.dragPath("100,100,0;130,110,10;160,120,20"); err != nil {
+	if err := op.dragPath("100,100,0;130,110,60;160,120,120"); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
