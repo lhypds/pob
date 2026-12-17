@@ -32,6 +32,18 @@ final class UserMacroRecorder {
     /// Left-button down position (screenshot pixels), pending until mouse-up
     /// decides between click and drag.
     private var leftDownPixel: CGPoint?
+    /// When the left button went down, when the pointer first moved with it
+    /// held and when it last did: a drag is written with how long it was held
+    /// before setting off and how long it rested before being let go.
+    private var leftDownAt = Date.distantPast
+    private var firstDraggedAt: Date?
+    private var lastDraggedAt = Date.distantPast
+
+    /// The hold and stay a replayed drag gets when a statement names none.
+    /// Matches bridge.DefaultDragHold / DefaultDragStay in the core.
+    private static let defaultDragHold = 200
+    private static let defaultDragStay = 0
+    private static let maxDragWait = 10000
 
     /// Scroll burst accumulator — one scroll(dx, dy) line per burst.
     private var scrollAccumX: CGFloat = 0
@@ -67,7 +79,7 @@ final class UserMacroRecorder {
         textBuffer = ""
         lastLine = nil
 
-        let mouseEvents: NSEvent.EventTypeMask = [.leftMouseDown, .leftMouseUp, .rightMouseUp, .scrollWheel]
+        let mouseEvents: NSEvent.EventTypeMask = [.leftMouseDown, .leftMouseDragged, .leftMouseUp, .rightMouseUp, .scrollWheel]
         if let m = NSEvent.addGlobalMonitorForEvents(matching: mouseEvents, handler: { [weak self] event in
             self?.handleMouse(event)
         }) {
@@ -121,6 +133,13 @@ final class UserMacroRecorder {
             flushScroll()
             flushText()
             leftDownPixel = pixel // nil outside the window: interaction ignored
+            leftDownAt = Date()
+            firstDraggedAt = nil
+
+        case .leftMouseDragged:
+            guard leftDownPixel != nil else { return }
+            lastDraggedAt = Date()
+            if firstDraggedAt == nil { firstDraggedAt = lastDraggedAt }
 
         case .leftMouseUp:
             guard let down = leftDownPixel else { return }
@@ -131,7 +150,9 @@ final class UserMacroRecorder {
             let dy = pixel.y - down.y
             if dx * dx + dy * dy > 100 { // >10 screenshot px: a drag, not a click
                 emitMove(to: down)
-                appendLine("drag(\(Int(dx.rounded())), \(Int(dy.rounded())))")
+                let hold = firstDraggedAt.map { $0.timeIntervalSince(leftDownAt) } ?? 0
+                let stay = firstDraggedAt == nil ? 0 : Date().timeIntervalSince(lastDraggedAt)
+                appendLine("drag(\(Int(dx.rounded())), \(Int(dy.rounded()))\(Self.dragTimingArgs(hold: hold, stay: stay)))")
                 virtualPos.x += dx.rounded()
                 virtualPos.y += dy.rounded()
             } else if event.clickCount == 2 {
@@ -170,6 +191,19 @@ final class UserMacroRecorder {
         default:
             break
         }
+    }
+
+    /// How a drag's waits are written: the person's hold and stay to the
+    /// nearest 10ms, the hold never under a plain drag's, and nothing when
+    /// that comes to a plain drag's. The same rule as RecordedDragTiming in
+    /// the core, so a drag recorded here and one recorded in the IO window
+    /// read the same.
+    static func dragTimingArgs(hold: TimeInterval, stay: TimeInterval) -> String {
+        let ms = { (t: TimeInterval) in min(maxDragWait, (max(0, Int((t * 1000).rounded())) + 5) / 10 * 10) }
+        let h = max(ms(hold), defaultDragHold)
+        let s = ms(stay)
+        if h == defaultDragHold, s == defaultDragStay { return "" }
+        return ", \(h)ms, \(s)ms"
     }
 
     private func flushScroll() {

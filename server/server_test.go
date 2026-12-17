@@ -50,12 +50,16 @@ func TestPobKey(t *testing.T) {
 }
 
 func TestParseMouse(t *testing.T) {
-	action, x, y, ok := parseMouse("MOVE(-3,12)")
+	action, x, y, _, ok := parseMouse("MOVE(-3,12)")
 	if !ok || action != "MOVE" || x != -3 || y != 12 {
 		t.Errorf(`parseMouse("MOVE(-3,12)") = %q, %d, %d, %v`, action, x, y, ok)
 	}
-	for _, bad := range []string{"MOVE", "MOVE(1)", "MOVE(1,2", "MOVE(a,b)", ""} {
-		if _, _, _, ok := parseMouse(bad); ok {
+	action, x, y, extra, ok := parseMouse("DRAG(5,-6,300,40)")
+	if !ok || action != "DRAG" || x != 5 || y != -6 || !reflect.DeepEqual(extra, []int{300, 40}) {
+		t.Errorf(`parseMouse("DRAG(5,-6,300,40)") = %q, %d, %d, %v, %v`, action, x, y, extra, ok)
+	}
+	for _, bad := range []string{"MOVE", "MOVE(1)", "MOVE(1,2", "MOVE(a,b)", "DRAG(1,2,3,4,5)", "DRAG(1,2,x)", ""} {
+		if _, _, _, _, ok := parseMouse(bad); ok {
 			t.Errorf("parseMouse(%q) should not parse", bad)
 		}
 	}
@@ -82,10 +86,13 @@ func (f *fakeTarget) MoveCursorTo(x, y float64) error {
 	return nil
 }
 
-func (f *fakeTarget) Click() error                { f.record("click"); return nil }
-func (f *fakeTarget) RightClick() error           { f.record("rightClick"); return nil }
-func (f *fakeTarget) DoubleClick() error          { f.record("doubleClick"); return nil }
-func (f *fakeTarget) Drag(dx, dy float64) error   { f.record("drag %v %v", dx, dy); return nil }
+func (f *fakeTarget) Click() error       { f.record("click"); return nil }
+func (f *fakeTarget) RightClick() error  { f.record("rightClick"); return nil }
+func (f *fakeTarget) DoubleClick() error { f.record("doubleClick"); return nil }
+func (f *fakeTarget) Drag(dx, dy float64, hold, stay int) error {
+	f.record("drag %v %v %d %d", dx, dy, hold, stay)
+	return nil
+}
 func (f *fakeTarget) DragPath(path string) error  { f.record("dragPath %s", path); return nil }
 func (f *fakeTarget) Scroll(dx, dy int) error     { f.record("scroll %d %d", dx, dy); return nil }
 func (f *fakeTarget) TypeText(text string) error  { f.record("type %s", text); return nil }
@@ -568,4 +575,24 @@ func get(t *testing.T, url string) []byte {
 		t.Fatal(err)
 	}
 	return body
+}
+
+// A drag sent whole is played with the hold and stay it names, 200 and 0 when
+// left off; DRAG_TO is measured from where the cursor is.
+func TestWholeDrag(t *testing.T) {
+	got := run(t,
+		"mouse=MOVE_TO(100,100)",
+		"mouse=DRAG(40,-10)",
+		"mouse=DRAG(40,-10,600)",
+		"mouse=DRAG_TO(300,200,0,1000)",
+	).calls
+	want := []string{
+		"moveTo 100 100",
+		"drag 40 -10 200 0",
+		"drag 40 -10 600 0",
+		"drag 200 100 0 1000",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
 }

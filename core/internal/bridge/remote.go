@@ -30,8 +30,8 @@ func (r *Remote) Click() error       { _, err := r.br.Click(); return err }
 func (r *Remote) RightClick() error  { _, err := r.br.RightClick(); return err }
 func (r *Remote) DoubleClick() error { _, err := r.br.DoubleClick(); return err }
 
-func (r *Remote) Drag(dx, dy float64) error {
-	_, err := r.br.Drag(dx, dy, DefaultDragTiming())
+func (r *Remote) Drag(dx, dy float64, hold, stay int) error {
+	_, err := r.br.Drag(dx, dy, DragTiming{Hold: hold, Stay: stay})
 	return err
 }
 func (r *Remote) DragPath(path string) error {

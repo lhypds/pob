@@ -116,8 +116,12 @@ curl -X POST --data 'keycode=CTRL+a,CTRL+c'  $BASE/api/control
   `(0,0)` — `CLICK`, `RIGHT_CLICK`, `DOUBLE_CLICK`, `PRESS`, `RELEASE`.
   `MOVE(dx,dy)` is relative; `SCROLL(0,n)` scrolls `n` wheel notches at the
   cursor, positive up.
-- **A drag** is `drag=x,y,t;x,y,t;…` — absolute points with milliseconds since
-  the press: `drag=200,300,0;600,300,600`.
+- **A drag** is `mouse=DRAG_TO(x,y,hold,stay)` from the cursor, or
+  `mouse=DRAG(dx,dy,hold,stay)` by an offset: held `hold` ms before moving
+  (200 if left off), resting `stay` ms before release (0). Lengthen `hold` for
+  Chrome's tab strip and web drag-and-drop. Or a whole path,
+  `drag=x,y,t;x,y,t;…` — absolute points with milliseconds since the press:
+  `drag=200,300,0;600,300,600`.
 - **Keys** are `keycode=` chords: `+` holds together, `,` presses in turn, with
   HID names: modifiers `CTRL` `SHIFT` `ALT` `GUI`, keys `ENTER` `ESCAPE` `TAB`
   `SPACE` `BACKSPACE` `DELETE` `UP` `DOWN` `LEFT` `RIGHT` `HOME` `END`

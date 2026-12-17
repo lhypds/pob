@@ -70,6 +70,13 @@ final class IOFrameNSView: NSView {
     private var pressStart: CGPoint?
     private var dragging = false
     private static let dragThreshold: CGFloat = 4
+    /// When the mouse went down, when it first moved off and when it last
+    /// moved: the drag is played once let go, with the hold and the stay the
+    /// person gave it, and written into a recording with them.
+    private var pressedAt = Date.distantPast
+    private var firstMovedAt: Date?
+    private var lastMovedAt = Date.distantPast
+    private var lastDragPoint: CGPoint?
 
     /// Scroll is coalesced: a trackpad sends dozens of tiny deltas a second,
     /// and each would be a request to the remote.
@@ -236,6 +243,9 @@ final class IOFrameNSView: NSView {
         }
         pressStart = remotePoint(event)
         dragging = false
+        pressedAt = Date()
+        firstMovedAt = nil
+        lastDragPoint = pressStart
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -250,6 +260,11 @@ final class IOFrameNSView: NSView {
             return
         }
         guard let start = pressStart, let p = remotePoint(event) else { return }
+        if p != lastDragPoint {
+            lastDragPoint = p
+            lastMovedAt = Date()
+            if firstMovedAt == nil { firstMovedAt = lastMovedAt }
+        }
         if !dragging, hypot(p.x - start.x, p.y - start.y) >= Self.dragThreshold {
             dragging = true
         }
@@ -282,7 +297,9 @@ final class IOFrameNSView: NSView {
         guard let start = pressStart else { return }
         let end = remotePoint(event) ?? start
         if dragging {
-            send(["action": "drag_to", "fromX": start.x, "fromY": start.y, "x": end.x, "y": end.y])
+            let ms = { (from: Date, to: Date) in Int((to.timeIntervalSince(from) * 1000).rounded()) }
+            send(["action": "drag_to", "fromX": start.x, "fromY": start.y, "x": end.x, "y": end.y,
+                  "hold": ms(pressedAt, firstMovedAt ?? pressedAt), "stay": ms(lastMovedAt, Date())])
             return
         }
         // A double-click arrives as a second click with clickCount 2; the first

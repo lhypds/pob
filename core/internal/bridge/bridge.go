@@ -309,6 +309,30 @@ func (t DragTiming) Clamped() DragTiming {
 	return DragTiming{Hold: clamp(t.Hold), Stay: clamp(t.Stay)}
 }
 
+// MacroArgs is how the waits are written after a recorded drag's (dx, dy):
+// nothing when they are the defaults, which is what a drag written without
+// them gets, and both as times otherwise — see drag in the Calls page.
+func (t DragTiming) MacroArgs() string {
+	if t.IsDefault() {
+		return ""
+	}
+	return fmt.Sprintf(", %dms, %dms", t.Hold, t.Stay)
+}
+
+// RecordedDragTiming is the hold and stay to replay a drag a person made
+// with: how long they held the button before moving off, and how long they
+// rested over the drop before letting go, in milliseconds.
+//
+// Both are kept to the nearest 10ms, which is finer than any app tells apart
+// and keeps a recorded macro readable. The hold is never less than a drag's
+// default: a person's quick grab worked because they were there, the app
+// answering as they went, and a replay that leaves sooner than a plain drag()
+// would only be the less likely to land.
+func RecordedDragTiming(holdMs, stayMs int) DragTiming {
+	round := func(ms int) int { return (max(ms, 0) + 5) / 10 * 10 }
+	return DragTiming{Hold: max(round(holdMs), DefaultDragHold), Stay: round(stayMs)}.Clamped()
+}
+
 // Drag drags from the current cursor position by (dx, dy), waiting as timing
 // says; returns the end position.
 func (b *Bridge) Drag(dx, dy float64, timing DragTiming) (Point, error) {

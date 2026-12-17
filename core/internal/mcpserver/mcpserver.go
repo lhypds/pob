@@ -516,16 +516,6 @@ func withDragTiming(properties map[string]any) map[string]any {
 	return properties
 }
 
-// macroDragTiming is how a drag's waits are written in a recorded macro:
-// nothing when they are the defaults, which is what a drag written without
-// them gets, and both as times otherwise — see drag in the Calls page.
-func macroDragTiming(t bridge.DragTiming) string {
-	if t.IsDefault() {
-		return ""
-	}
-	return fmt.Sprintf(", %dms, %dms", t.Hold, t.Stay)
-}
-
 func toolDefinitions() []any {
 	tool := func(name, description string, properties map[string]any, required []string) map[string]any {
 		if properties == nil {
@@ -832,7 +822,7 @@ func (s *Server) callTool(id any, name string, arguments map[string]any) map[str
 		dx, dy := optWindow("dx"), optWindow("dy")
 		pos, err := s.br.Drag(dx, dy, timing)
 		if err == nil {
-			s.record("drag(%d, %d%s)", int(dx), int(dy), macroDragTiming(timing))
+			s.record("drag(%d, %d%s)", int(dx), int(dy), timing.MacroArgs())
 		}
 		return position(pos, err, "Dragged")
 
@@ -848,7 +838,7 @@ func (s *Server) callTool(id any, name string, arguments map[string]any) map[str
 		from, tracked := s.originForMove()
 		pos, err := s.br.DragTo(x, y, timing)
 		if err == nil && tracked {
-			s.record("drag(%d, %d%s)", pos.X-from.X, pos.Y-from.Y, macroDragTiming(timing))
+			s.record("drag(%d, %d%s)", pos.X-from.X, pos.Y-from.Y, timing.MacroArgs())
 		}
 		return position(pos, err, "Dragged")
 

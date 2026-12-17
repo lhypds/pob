@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"pob/core/internal/bridge"
 )
@@ -281,6 +282,74 @@ func TestOperatorAgainstABoard(t *testing.T) {
 	}
 	if err := op.keyPress("nosuchkey"); err == nil {
 		t.Error("an unknown key was sent anyway")
+	}
+}
+
+// A board whose firmware takes a whole drag is sent one, with the hold and the
+// stay in it, and the drag is waited out before the next command; asked once.
+func TestOperatorSendsABoardTheWholeDrag(t *testing.T) {
+	cases := []struct {
+		name     string
+		relative bool
+		want     []string
+	}{
+		{"absolute", false, []string{"mouse=MOVE_TO(300,20)", "mouse=DRAG_TO(310,25,30,0)", "mouse=DRAG_TO(290,25,200,40)"}},
+		{"relative", true, []string{"mouse=MOVE(-100,-100)", "mouse=DRAG(10,5,30,0)", "mouse=DRAG(-20,0,200,40)"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := received{status: `{"device": "pico-hid", "mouse_absolute": true, "screen": [1920, 1080], "drag": true}`}
+			srv := httptest.NewServer(http.HandlerFunc(got.handler))
+			defer srv.Close()
+			op := newOperator(srv.URL, false, "gui", c.relative)
+			op.setBounds(1920, 1080)
+			if c.relative {
+				_ = op.moveBy(-100, -100)
+			} else {
+				_ = op.moveTo(300, 20)
+			}
+			start := time.Now()
+			if err := op.drag(10, 5, bridge.DragTiming{Hold: 30}); err != nil {
+				t.Fatal(err)
+			}
+			if waited := time.Since(start); waited < 30*time.Millisecond+boardDragGlide {
+				t.Errorf("the drag returned after %v, before the board could have played it", waited)
+			}
+			if err := op.drag(-20, 0, bridge.DragTiming{Hold: 200, Stay: 40}); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got.all(), c.want) {
+				t.Errorf("board saw %q, want %q", got.all(), c.want)
+			}
+			if got.statuses != 1 {
+				t.Errorf("the board was asked for its status %d times, want once", got.statuses)
+			}
+		})
+	}
+}
+
+// Firmware older than DRAG answers its status without "drag" — or, relatively,
+// not at all — and is dragged a command at a time, asked only once.
+func TestOperatorDragsOldFirmwareStepwise(t *testing.T) {
+	got := received{status: "-"}
+	srv := httptest.NewServer(http.HandlerFunc(got.handler))
+	defer srv.Close()
+	op := newOperator(srv.URL, false, "gui", true)
+	op.setBounds(1920, 1080)
+	for range 2 {
+		if err := op.drag(10, 5, bridge.DragTiming{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []string{
+		"mouse=PRESS(0,0)", "mouse=MOVE(10,5)", "mouse=RELEASE(0,0)",
+		"mouse=PRESS(0,0)", "mouse=MOVE(10,5)", "mouse=RELEASE(0,0)",
+	}
+	if !reflect.DeepEqual(got.all(), want) {
+		t.Errorf("board saw %q, want %q", got.all(), want)
+	}
+	if got.statuses != 1 {
+		t.Errorf("the board was asked for its status %d times, want once", got.statuses)
 	}
 }
 

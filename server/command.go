@@ -17,7 +17,10 @@ type Target interface {
 	Click() error
 	RightClick() error
 	DoubleClick() error
-	Drag(dx, dy float64) error
+	// Drag presses where the cursor is, holds the button down for hold
+	// milliseconds, moves by (dx, dy), rests there for stay milliseconds and
+	// lets go.
+	Drag(dx, dy float64, hold, stay int) error
 	// DragPath replays a drag the way it was made: "x,y,t;x,y,t;…", each
 	// point in screenshot pixels and t the milliseconds since the button went
 	// down. The button goes down at the first point and comes up at the last,
@@ -164,7 +167,7 @@ func (c *controller) run(body string) {
 }
 
 func (c *controller) mouse(argument string) {
-	action, x, y, ok := parseMouse(argument)
+	action, x, y, extra, ok := parseMouse(argument)
 	if !ok {
 		c.logf("Server: bad mouse command %q", argument)
 		return
@@ -267,6 +270,30 @@ func (c *controller) mouse(argument string) {
 		}
 		c.fail("drag", c.target.DragPath(out.String()))
 
+	case "DRAG", "DRAG_TO":
+		// A whole drag, timed here: DRAG(dx,dy,hold,stay) by an offset,
+		// DRAG_TO(x,y,hold,stay) to a point — the pico-hid board's own two,
+		// so one client drives either. hold and stay are milliseconds and may
+		// be left off.
+		c.holding = false
+		hold, stay := dragDefaultHold, dragDefaultStay
+		if len(extra) > 0 {
+			hold = extra[0]
+		}
+		if len(extra) > 1 {
+			stay = extra[1]
+		}
+		dx, dy := float64(x), float64(y)
+		if action == "DRAG_TO" {
+			cx, cy, err := c.target.CursorPosition()
+			if err != nil {
+				c.fail("drag", err)
+				return
+			}
+			dx, dy = float64(x-cx), float64(y-cy)
+		}
+		c.fail("drag", c.target.Drag(dx, dy, hold, stay))
+
 	case "SCROLL":
 		// Wheel notches in y, positive scrolling up — the opposite sign to
 		// Pob's own scroll, which counts pixels downwards.
@@ -342,22 +369,33 @@ func normalizeDragPath(s string) (string, bool) {
 	return out.String(), true
 }
 
-// parseMouse reads "ACTION(x,y)".
-func parseMouse(s string) (action string, x, y int, ok bool) {
+// What a DRAG waits when it does not say: the same as Pob's own drag and the
+// board's.
+const (
+	dragDefaultHold = 200
+	dragDefaultStay = 0
+)
+
+// parseMouse reads "ACTION(x,y)", and up to two numbers more after them —
+// DRAG's hold and stay — as extra.
+func parseMouse(s string) (action string, x, y int, extra []int, ok bool) {
 	name, rest, found := strings.Cut(s, "(")
 	if !found || !strings.HasSuffix(rest, ")") {
-		return "", 0, 0, false
+		return "", 0, 0, nil, false
 	}
-	first, second, found := strings.Cut(strings.TrimSuffix(rest, ")"), ",")
-	if !found {
-		return "", 0, 0, false
+	parts := strings.Split(strings.TrimSuffix(rest, ")"), ",")
+	if len(parts) < 2 || len(parts) > 4 {
+		return "", 0, 0, nil, false
 	}
-	x, errX := strconv.Atoi(strings.TrimSpace(first))
-	y, errY := strconv.Atoi(strings.TrimSpace(second))
-	if errX != nil || errY != nil {
-		return "", 0, 0, false
+	numbers := make([]int, len(parts))
+	for i, part := range parts {
+		n, err := strconv.Atoi(strings.TrimSpace(part))
+		if err != nil {
+			return "", 0, 0, nil, false
+		}
+		numbers[i] = n
 	}
-	return strings.ToUpper(strings.TrimSpace(name)), x, y, true
+	return strings.ToUpper(strings.TrimSpace(name)), numbers[0], numbers[1], numbers[2:], true
 }
 
 // fail logs a command that didn't land. Nothing is reported back to the

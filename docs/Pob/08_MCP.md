@@ -190,7 +190,8 @@ sets off, moves across in a third of a second, and rests over the drop for
 `stay` milliseconds before letting go — 200 and 0 when left out, each from 0
 to 10000. An app that decides for itself what a press is — Chrome's tab strip,
 which is its titlebar, and any web page's drag-and-drop — misses a drag that is
-over before it has decided, so those may want a longer `hold`. A recorded drag
+over before it has decided, so those may want a longer `hold`. Through a
+pico-hid board the board itself times both waits — see [IO](18_IO.md). A recorded drag
 is written with its waits only when they are not the defaults:
 `drag(200, 0, 600ms, 0ms)`. See [Hold and stay](../Macro%20PSL/06_Calls.md#hold-and-stay).
 

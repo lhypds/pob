@@ -104,7 +104,7 @@ client of the board needs only its address changed. One command per request body
 |---------|------|-------------|
 | `typing` | `typing=<text>` | Type `<text>` at the current keyboard focus |
 | `keycode` | `keycode=<chord>` | Press keys. `,` separates keys pressed in turn, `+` joins keys held together — `CTRL+c,CTRL+v`. Uses the HID names in [Key names](04_Keys.md) |
-| `mouse` | `mouse=ACTION(x,y)` | Pointer action: `MOVE`, `MOVE_TO`, `CLICK`, `RIGHT_CLICK`, `DOUBLE_CLICK`, `PRESS`, `RELEASE`, `SCROLL` |
+| `mouse` | `mouse=ACTION(x,y)` | Pointer action: `MOVE`, `MOVE_TO`, `CLICK`, `RIGHT_CLICK`, `DOUBLE_CLICK`, `PRESS`, `RELEASE`, `SCROLL`; and `DRAG(dx,dy,hold?,stay?)`, `DRAG_TO(x,y,hold?,stay?)` |
 | `drag` | `drag=x,y,t;x,y,t;…` | A whole drag, replayed as it was made. Each point is absolute, in screenshot pixels, with the milliseconds since the press |
 | `consumer` | `consumer=<usage>` | Media and brightness keys. Accepted and ignored — the shells post plain key events and have nowhere to put a consumer-control usage |
 
@@ -129,6 +129,23 @@ to in between, each at the time its command arrived, so the replay takes as
 long as the drag did and rests wherever it rested. A press released where it
 went down is a click, unless it was held 300 ms or more: then it is a press
 held that long.
+
+**`DRAG` and `DRAG_TO` send a drag in one command**, with how long to wait at
+each end rather than every point of the way:
+
+```
+curl -X POST --data 'mouse=DRAG_TO(640,400,500,0)' http://192.168.1.40:8033/api/control
+curl -X POST --data 'mouse=DRAG(200,0)'            http://192.168.1.40:8033/api/control
+```
+
+The button goes down where the cursor is and is held for `hold` milliseconds,
+the cursor goes by `(dx,dy)` — or to `(x,y)` — in a third of a second, rests
+there for `stay` milliseconds, and the button comes up. `hold` and `stay` may be
+left off, 200 and 0, and `stay` on its own. A pico-hid board takes the same two
+and times them on the board — firmware that does says `"drag": true` in its
+`/api/status`. The hold is what an app that takes a drag over itself — Chrome's
+tab strip, a web page's drag-and-drop — tells a drag from a click by; see
+[Hold and stay](../Macro%20PSL/06_Calls.md#hold-and-stay).
 
 **`drag` sends one whole**, path and timing together:
 

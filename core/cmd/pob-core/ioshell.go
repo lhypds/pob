@@ -41,6 +41,9 @@ type ioShell struct {
 	recMoveX, recMoveY int
 	recDragging        bool
 	recDragX, recDragY int
+	// When the touchpad's button went down, when the drag first moved and
+	// when it last did: the hold and the stay written with it.
+	recPressAt, recFirstMoveAt, recLastMoveAt time.Time
 
 	mu       sync.Mutex
 	watching bool
@@ -131,7 +134,13 @@ func (s *ioShell) loop(stop chan struct{}) {
 // input queues one action the user took in the window, to be carried out in
 // the order they were taken. The touchpad sends a move per mouse event, far more
 // than a board takes, so moves still waiting are added together.
+//
+// Each is stamped with when it came, which is when the user did it: it may wait
+// here behind a board that is slow to answer, and a recorded drag's hold and
+// stay are the person's, not the queue's. Moves added together keep when the
+// first came and note when the last did.
 func (s *ioShell) input(params map[string]any) {
+	now := time.Now()
 	s.inMu.Lock()
 	defer s.inMu.Unlock()
 	if params["action"] == "move_by" && len(s.inbox) > 0 {
@@ -141,9 +150,11 @@ func (s *ioShell) input(params map[string]any) {
 				b, _ := params[k].(float64)
 				last[k] = a + b
 			}
+			last[lastAtKey] = now
 			return
 		}
 	}
+	params[atKey], params[lastAtKey] = now, now
 	s.inbox = append(s.inbox, params)
 	if !s.inWorking {
 		s.inWorking = true
@@ -166,11 +177,20 @@ func (s *ioShell) work() {
 	}
 }
 
+// Where input puts when an action came, and when the last of the moves added
+// into it did.
+const (
+	atKey     = "_at"
+	lastAtKey = "_lastAt"
+)
+
 // carryOut does one action the user took in the window: on the picture, or —
 // with a relative mouse — on the window as a touchpad.
 func (s *ioShell) carryOut(params map[string]any) {
 	action, _ := params["action"].(string)
 	num := func(key string) float64 { v, _ := params[key].(float64); return v }
+	at, _ := params[atKey].(time.Time)
+	lastAt, _ := params[lastAtKey].(time.Time)
 	recording := s.rec.Recording()
 	write := func(format string, args ...any) {
 		if recording {
@@ -215,6 +235,10 @@ func (s *ioShell) carryOut(params map[string]any) {
 		}
 		if _, err = s.br.MoveCursor(float64(dx), float64(dy)); err == nil {
 			if s.recDragging {
+				if s.recDragX == 0 && s.recDragY == 0 {
+					s.recFirstMoveAt = at
+				}
+				s.recLastMoveAt = lastAt
 				s.recDragX += dx
 				s.recDragY += dy
 			} else {
@@ -226,13 +250,20 @@ func (s *ioShell) carryOut(params map[string]any) {
 		flushMove()
 		if err = s.io.Press(); err == nil {
 			s.recDragging, s.recDragX, s.recDragY = true, 0, 0
+			s.recPressAt = at
 		}
 	case "release":
 		err = s.io.Release()
 		if s.recDragging {
 			s.recDragging = false
 			if s.recDragX != 0 || s.recDragY != 0 {
-				record("drag(%d, %d)", s.recDragX, s.recDragY)
+				// The touchpad played the drag as it went, so it is only
+				// written down: held from the press to the first move, rested
+				// from the last move to the release.
+				timing := bridge.RecordedDragTiming(
+					int(s.recFirstMoveAt.Sub(s.recPressAt).Milliseconds()),
+					int(at.Sub(s.recLastMoveAt).Milliseconds()))
+				record("drag(%d, %d%s)", s.recDragX, s.recDragY, timing.MacroArgs())
 			} else {
 				record("click()")
 			}
@@ -270,10 +301,18 @@ func (s *ioShell) carryOut(params map[string]any) {
 			err = perr
 			break
 		}
-		end, derr := s.br.DragTo(num("x"), num("y"), bridge.DefaultDragTiming())
+		// A drag on the picture is played once it is let go, with the hold
+		// and the stay the person gave it when the shell measured them — a
+		// grab held to wake a tab strip is held again — and the default
+		// when it did not.
+		timing := bridge.DefaultDragTiming()
+		if _, timed := params["hold"]; timed {
+			timing = bridge.RecordedDragTiming(int(num("hold")), int(num("stay")))
+		}
+		end, derr := s.br.DragTo(num("x"), num("y"), timing)
 		err = derr
 		if err == nil {
-			record("drag(%d, %d)", end.X-start.X, end.Y-start.Y)
+			record("drag(%d, %d%s)", end.X-start.X, end.Y-start.Y, timing.MacroArgs())
 		}
 	case "scroll":
 		if _, aimed := params["x"]; aimed {

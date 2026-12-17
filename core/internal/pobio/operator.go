@@ -46,6 +46,9 @@ type operator struct {
 	// not when it was last asked.
 	checkedW, checkedH int
 	boardErr           error
+	// Whether the board plays a drag out itself (dragKnown once it has said):
+	// firmware with "drag": true in its status takes DRAG and DRAG_TO whole.
+	dragKnown, dragTakes bool
 	// What scrolls have asked for and no notch has carried yet, in pixels.
 	scrollX, scrollY float64
 }
@@ -248,23 +251,9 @@ func (o *operator) askBoard(w, h int) error {
 	if w <= 0 || h <= 0 {
 		return errors.New("the screen size is not set")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, o.status, nil)
+	st, err := o.boardStatus()
 	if err != nil {
 		return err
-	}
-	resp, err := o.client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	var st struct {
-		MouseAbsolute bool  `json:"mouse_absolute"`
-		Screen        []int `json:"screen"`
-	}
-	if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&st) != nil {
-		return fmt.Errorf("%s did not say whether the board positions absolutely — update its firmware", o.status)
 	}
 	if !st.MouseAbsolute {
 		return fmt.Errorf("the board does not position absolutely: put MOUSE_ABSOLUTE=1, SCREEN_WIDTH=%d and SCREEN_HEIGHT=%d in its settings.toml, update its boot.py and code.py, then unplug and replug it", w, h)
@@ -273,6 +262,56 @@ func (o *operator) askBoard(w, h int) error {
 		return fmt.Errorf("the board's screen is %s but the Screen set here is %dx%d: they must be the same — change SCREEN_WIDTH and SCREEN_HEIGHT on the board, or Screen here", screenText(st.Screen), w, h)
 	}
 	return nil
+}
+
+// boardState is what a board's /api/status says, as far as moving it goes.
+type boardState struct {
+	MouseAbsolute bool  `json:"mouse_absolute"`
+	Screen        []int `json:"screen"`
+	Drag          bool  `json:"drag"`
+}
+
+// boardStatus asks the board for its status. Whatever it answers settles
+// whether it takes a whole drag, so the next drag need not ask again; only one
+// it never answered is asked again.
+func (o *operator) boardStatus() (boardState, error) {
+	var st boardState
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, o.status, nil)
+	if err != nil {
+		return st, err
+	}
+	resp, err := o.client.Do(req)
+	if err != nil {
+		return st, err
+	}
+	defer resp.Body.Close()
+	ok := resp.StatusCode == http.StatusOK && json.NewDecoder(resp.Body).Decode(&st) == nil
+	o.mu.Lock()
+	o.dragKnown, o.dragTakes = true, ok && st.Drag
+	o.mu.Unlock()
+	if !ok {
+		return boardState{}, fmt.Errorf("%s did not say whether the board positions absolutely — update its firmware", o.status)
+	}
+	return st, nil
+}
+
+// takesDrag says whether the target is a board that plays a drag out itself.
+// A Pob is not asked: it times a PRESS, MOVE_TO, RELEASE itself and replays it
+// as it came, with the waits between them.
+func (o *operator) takesDrag() bool {
+	if o.status == "" {
+		return false
+	}
+	o.mu.Lock()
+	known, takes := o.dragKnown, o.dragTakes
+	o.mu.Unlock()
+	if known {
+		return takes
+	}
+	st, err := o.boardStatus()
+	return err == nil && st.Drag
 }
 
 func screenText(s []int) string {
@@ -295,17 +334,47 @@ func (o *operator) release() error     { return o.post("mouse=RELEASE(0,0)") }
 func (o *operator) rightClick() error  { return o.post("mouse=RIGHT_CLICK(0,0)") }
 func (o *operator) doubleClick() error { return o.post("mouse=DOUBLE_CLICK(0,0)") }
 
+// boardDragGlide is how long a board's DRAG takes to get from one end to the
+// other: its 20 steps, 16ms apart.
+const boardDragGlide = 20 * 16 * time.Millisecond
+
 // drag presses where the cursor is, holds, moves, rests, and lets go — which
 // both targets play out as one drag. The board is asked first, so a refusal
 // cannot leave the button held.
+//
+// A board whose firmware takes it is sent the drag whole, as DRAG_TO or
+// relatively DRAG, and times the hold and the stay itself: sent a command at a
+// time, the hold is the PC's sleep plus whatever the network adds or takes
+// away, and an app that tells a drag by the hold — Chrome's tab strip — can
+// miss it. The board answers before it plays the drag, so it is waited out
+// here: whatever comes next, a screenshot above all, comes after the drop.
 func (o *operator) drag(dx, dy float64, timing bridge.DragTiming) error {
 	if err := o.checkBoard(); err != nil {
 		return err
 	}
+	timing = timing.Clamped()
+	if o.takesDrag() {
+		o.mu.Lock()
+		x, y := o.clampLocked(o.x+dx, o.y+dy)
+		o.x, o.y = x, y
+		o.mu.Unlock()
+		var cmd string
+		if o.relative {
+			// As asked, not as the guessed cursor's box would cut it — the
+			// same as a relative move.
+			cmd = fmt.Sprintf("mouse=DRAG(%d,%d,%d,%d)", int(math.Round(dx)), int(math.Round(dy)), timing.Hold, timing.Stay)
+		} else {
+			cmd = fmt.Sprintf("mouse=DRAG_TO(%d,%d,%d,%d)", int(math.Round(x)), int(math.Round(y)), timing.Hold, timing.Stay)
+		}
+		if err := o.post(cmd); err != nil {
+			return err
+		}
+		time.Sleep(time.Duration(timing.Hold+timing.Stay)*time.Millisecond + boardDragGlide)
+		return nil
+	}
 	if err := o.post("mouse=PRESS(0,0)"); err != nil {
 		return err
 	}
-	timing = timing.Clamped()
 	time.Sleep(time.Duration(timing.Hold) * time.Millisecond)
 	if err := o.moveRelative(dx, dy); err != nil {
 		_ = o.post("mouse=RELEASE(0,0)")

@@ -96,6 +96,12 @@ is a drag before the system's drag starts. One that has moved off before they ha
 drag at all. Lengthen `hold` for those; give a `stay` to a drop target that opens or highlights only
 once something has been held over it.
 
+A recorded drag keeps the person's waits: how long the button was held before the pointer moved
+off, and how long it rested before it was let go, to the nearest 10ms — `drag(300, 0, 450ms,
+120ms)`. The hold is never written shorter than `200ms`, which a quick grab would only make less
+likely to land on replay, and a drag that comes to `200ms` and none is written bare. Through a
+pico-hid board the board itself times both waits, so the network between cannot shorten them.
+
 
 Relative and absolute
 ---------------------
