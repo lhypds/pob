@@ -154,6 +154,15 @@ func (s *ioShell) input(params map[string]any) {
 			return
 		}
 	}
+	// The pointer following the mouse wants only where it is now: a follow
+	// still waiting is moved on rather than queued behind.
+	if params["action"] == "follow" && len(s.inbox) > 0 {
+		if last := s.inbox[len(s.inbox)-1]; last["action"] == "follow" {
+			last["x"], last["y"] = params["x"], params["y"]
+			last[lastAtKey] = now
+			return
+		}
+	}
 	params[atKey], params[lastAtKey] = now, now
 	s.inbox = append(s.inbox, params)
 	if !s.inWorking {
@@ -185,7 +194,8 @@ const (
 )
 
 // carryOut does one action the user took in the window: on the picture, or —
-// with a relative mouse — on the window as a touchpad.
+// with a relative mouse — on the window as a touchpad, or — with the follow
+// mouse — the pointer following the operator's.
 func (s *ioShell) carryOut(params map[string]any) {
 	action, _ := params["action"].(string)
 	num := func(key string) float64 { v, _ := params[key].(float64); return v }
@@ -245,6 +255,35 @@ func (s *ioShell) carryOut(params map[string]any) {
 				s.recMoveX += dx
 				s.recMoveY += dy
 			}
+		}
+	case "follow":
+		// The pointer following the operator's mouse: put where it is, and
+		// written down — as the touchpad's moves are — as one move() when
+		// something else happens, or into the drag while the button is held.
+		from, perr := s.br.CursorPosition()
+		if perr != nil {
+			err = perr
+			break
+		}
+		to, merr := s.br.MoveCursorTo(num("x"), num("y"))
+		if merr != nil {
+			err = merr
+			break
+		}
+		dx, dy := to.X-from.X, to.Y-from.Y
+		if dx == 0 && dy == 0 {
+			return
+		}
+		if s.recDragging {
+			if s.recDragX == 0 && s.recDragY == 0 {
+				s.recFirstMoveAt = at
+			}
+			s.recLastMoveAt = lastAt
+			s.recDragX += dx
+			s.recDragY += dy
+		} else {
+			s.recMoveX += dx
+			s.recMoveY += dy
 		}
 	case "press":
 		flushMove()

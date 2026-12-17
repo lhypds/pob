@@ -42,6 +42,11 @@ const (
 	// window is a touchpad for it: no setting on the board, but where the
 	// pointer is is only known from the picture.
 	MouseRelative = "relative"
+	// MouseFollow positions absolutely, as MouseAbsolute does, but the
+	// pointer follows the operator's own: wherever the mouse is over the
+	// picture the target's pointer is put, the operator's is hidden there, and
+	// a button pressed or let go is pressed or let go on the target.
+	MouseFollow = "follow"
 )
 
 // Point is a position in some picture's pixels, or normalised to 0–1 of it
@@ -113,7 +118,7 @@ type HardwareOutput struct {
 	// The board does not know what it is plugged into, and neither does Pob.
 	// Set in io.json only: the dialog does not show it.
 	CmdKey string `json:"cmd_key"`
-	// Mouse is MouseAbsolute or MouseRelative.
+	// Mouse is MouseAbsolute, MouseRelative or MouseFollow.
 	Mouse string `json:"mouse"`
 }
 
@@ -247,8 +252,8 @@ func (c Config) Validate() error {
 		if ck := c.Hardware.Output.CmdKey; ck != "gui" && ck != "ctrl" {
 			return fmt.Errorf("cmd_key is %q: gui or ctrl", ck)
 		}
-		if m := c.Hardware.Output.Mouse; m != MouseAbsolute && m != MouseRelative {
-			return fmt.Errorf("mouse is %q: absolute or relative", m)
+		if m := c.Hardware.Output.Mouse; m != MouseAbsolute && m != MouseRelative && m != MouseFollow {
+			return fmt.Errorf("mouse is %q: absolute, relative or follow", m)
 		}
 		return nil
 	default:

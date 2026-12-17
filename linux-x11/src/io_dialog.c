@@ -35,7 +35,7 @@ typedef struct {
     GtkWidget *url_row, *in_url;
     GtkWidget *screen_w, *screen_h;
     GtkWidget *out_combo, *out_url, *scan_btn;
-    GtkWidget *mouse_btn[2], *mouse_hint;
+    GtkWidget *mouse_btn[3], *mouse_hint;
 
     GtkWidget *cal_status;
     GtkWidget *raw_area, *out_area, *out_caption;
@@ -103,11 +103,12 @@ static const char *const MODE_HINTS[3] = {
 };
 static const char *const KINDS[2] = {"webcam", "url"};
 static const char *const KIND_LABELS[2] = {"Webcam", "Image URL"};
-static const char *const MICE[2] = {"absolute", "relative"};
-static const char *const MOUSE_LABELS[2] = {"Absolute", "Relative"};
-static const char *const MOUSE_HINTS[2] = {
+static const char *const MICE[3] = {"absolute", "relative", "follow"};
+static const char *const MOUSE_LABELS[3] = {"Absolute", "Relative", "Follow"};
+static const char *const MOUSE_HINTS[3] = {
     "The board puts the pointer at the point it is sent. It needs MOUSE_ABSOLUTE=1, and the Screen above as SCREEN_WIDTH and SCREEN_HEIGHT, in its settings.toml.",
     "The board moves the pointer by so much, as any USB mouse does: nothing to set on the board. Turn pointer acceleration off on the machine behind it, so a move lands where it is meant to.",
+    "The pointer follows your own mouse over the picture, with yours hidden there. Only the macOS window shows the picture so far; here it positions as Absolute does, and the board needs the same settings.toml.",
 };
 static const double DEFAULT_CORNERS[4][2] = {{0.1, 0.1}, {0.9, 0.1}, {0.9, 0.9}, {0.1, 0.9}};
 static const char *const CORNER_LABELS[4] = {"TL", "TR", "BR", "BL"};
@@ -448,7 +449,8 @@ static void fill(JsonObject *cfg) {
     }
 
     gtk_entry_set_text(GTK_ENTRY(D->out_url), str_member(out, "url", ""));
-    D->mouse = g_str_equal(str_member(out, "mouse", "absolute"), "relative") ? 1 : 0;
+    const char *mouse = str_member(out, "mouse", "absolute");
+    D->mouse = g_str_equal(mouse, "relative") ? 1 : g_str_equal(mouse, "follow") ? 2 : 0;
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(D->mouse_btn[D->mouse]), TRUE);
 
     update_visibility();
@@ -1436,7 +1438,7 @@ void io_dialog_show(void) {
     gtk_box_pack_start(GTK_BOX(r), D->scan_btn, FALSE, FALSE, 0);
 
     r = row(D->hw_box, "Mouse");
-    gtk_box_pack_start(GTK_BOX(r), segments(MOUSE_LABELS, 2, D->mouse_btn, G_CALLBACK(on_mouse_toggled)),
+    gtk_box_pack_start(GTK_BOX(r), segments(MOUSE_LABELS, 3, D->mouse_btn, G_CALLBACK(on_mouse_toggled)),
                        FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(r), help_button(MOUSE_HINTS[0], &D->mouse_hint), FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(content), D->hw_box, FALSE, FALSE, 0);

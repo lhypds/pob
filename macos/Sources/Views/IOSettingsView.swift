@@ -186,10 +186,11 @@ struct IOSettingsView: View {
                 Picker("", selection: $model.mouse) {
                     Text("Absolute").tag("absolute")
                     Text("Relative").tag("relative")
+                    Text("Follow").tag("follow")
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(width: 220)
+                .frame(width: 300)
                 HelpButton(text: IOSettingsModel.mouseHints[model.mouse] ?? "")
                 Spacer()
             }
@@ -547,6 +548,7 @@ final class IOSettingsModel: ObservableObject {
     static let mouseHints: [String: String] = [
         "absolute": "The board puts the pointer where you click on the picture. It needs MOUSE_ABSOLUTE=1, and the Screen above as SCREEN_WIDTH and SCREEN_HEIGHT, in its settings.toml.",
         "relative": "The board moves the pointer by so much, as any USB mouse does, and the window is a touchpad for it, as the control page is: drag to move the pointer, tap to click where it is, tap then press again and move to drag. Nothing to set on the board; turn pointer acceleration off on the machine behind it for the agent's moves to land.",
+        "follow": "Your own mouse is the target's: over the picture your pointer is hidden and the target's follows it, and a press, a drag, a right click or the wheel happen where it is. Positions absolutely, so the board needs the same settings.toml as Absolute.",
     ]
     static let defaultCorners = [CGPoint(x: 0.1, y: 0.1), CGPoint(x: 0.9, y: 0.1), CGPoint(x: 0.9, y: 0.9), CGPoint(x: 0.1, y: 0.9)]
 
@@ -759,7 +761,8 @@ final class IOSettingsModel: ObservableObject {
         }
         corners = points.count == 4 ? points : Self.defaultCorners
         outputURL = output["url"] as? String ?? ""
-        mouse = output["mouse"] as? String == "relative" ? "relative" : "absolute"
+        let m = output["mouse"] as? String ?? ""
+        mouse = ["relative", "follow"].contains(m) ? m : "absolute"
     }
 
     private func read() -> [String: Any] {

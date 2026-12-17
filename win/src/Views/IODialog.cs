@@ -34,11 +34,12 @@ public sealed class IODialog : Window
         "A camera pointed at a screen and a pico-hid board plugged into the machine behind it. The camera's picture is straightened into that screen's own pixels.",
     };
     private static readonly string[] Kinds = { "webcam", "url" };
-    private static readonly string[] Mice = { "absolute", "relative" };
+    private static readonly string[] Mice = { "absolute", "relative", "follow" };
     private static readonly string[] MouseHints =
     {
         "The board puts the pointer at the point it is sent. It needs MOUSE_ABSOLUTE=1, and the Screen above as SCREEN_WIDTH and SCREEN_HEIGHT, in its settings.toml.",
         "The board moves the pointer by so much, as any USB mouse does: nothing to set on the board. Turn pointer acceleration off on the machine behind it, so a move lands where it is meant to.",
+        "The pointer follows your own mouse over the picture, with yours hidden there. Only the macOS window shows the picture so far; here it positions as Absolute does, and the board needs the same settings.toml.",
     };
 
     private static readonly Brush Dim = new SolidColorBrush(Color.FromRgb(0x70, 0x70, 0x70));
@@ -76,7 +77,7 @@ public sealed class IODialog : Window
     }
     private readonly ComboBox _outUrl = new() { IsEditable = true, DisplayMemberPath = nameof(Board.Label) };
     private readonly Button _scan = new() { Content = "Scan", ToolTip = "Look for pico-hid boards on the local network" };
-    private readonly RadioButton[] _mouseButtons = new RadioButton[2];
+    private readonly RadioButton[] _mouseButtons = new RadioButton[3];
     private int _mouse;
 
     private readonly TextBlock _calStatus = new();
@@ -306,7 +307,7 @@ public sealed class IODialog : Window
         _scan.Click += (_, _) => Scan();
         _hwBox.Children.Add(Row("Output", Fill(_outUrl, _scan)));
 
-        _hwBox.Children.Add(Row("Mouse", Line((FrameworkElement)Segments(new[] { "Absolute", "Relative" }, _mouseButtons, "pob-io-mouse", i =>
+        _hwBox.Children.Add(Row("Mouse", Line((FrameworkElement)Segments(new[] { "Absolute", "Relative", "Follow" }, _mouseButtons, "pob-io-mouse", i =>
         {
             _mouse = i;
         }, stretch: false), HelpButton(() => MouseHints[_mouse]))));
@@ -781,7 +782,7 @@ public sealed class IODialog : Window
             _raw.ResetCorners();
         }
         _outUrl.Text = Str(output?["url"]);
-        _mouse = Str(output?["mouse"], "absolute") == "relative" ? 1 : 0;
+        _mouse = Math.Max(0, Array.IndexOf(Mice, Str(output?["mouse"], "absolute")));
         _mouseButtons[_mouse].IsChecked = true;
         UpdateVisibility();
     }

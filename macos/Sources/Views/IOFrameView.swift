@@ -13,10 +13,16 @@ import SwiftUI
 /// picture crosses the remote's screen — a tap clicks wherever that pointer is,
 /// and tapping then pressing again holds the button for a drag. The pointer to
 /// watch is the remote's own, in the picture.
+///
+/// With the follow mouse the operator's own mouse is the remote's: over the
+/// picture this side's pointer is hidden and the remote's is put wherever it
+/// is, and a button goes down and up there as it does here — so a drag is
+/// played as it is made.
 struct IOFrameView: NSViewRepresentable {
     let image: CGImage?
     let sourceSize: CGSize
     let touchpad: Bool
+    let follow: Bool
     /// Told how wide the view is in device pixels whenever that changes, so
     /// the core sends frames no bigger than can be shown.
     let onWidth: (Int) -> Void
@@ -34,6 +40,7 @@ struct IOFrameView: NSViewRepresentable {
         nsView.onInput = onInput
         nsView.setFrame(image, sourceSize: sourceSize)
         nsView.touchpad = touchpad
+        nsView.follow = follow
     }
 }
 
@@ -47,6 +54,22 @@ final class IOFrameNSView: NSView {
             window?.invalidateCursorRects(for: self)
         }
     }
+    var follow = false {
+        didSet {
+            guard follow != oldValue else { return }
+            endTouch()
+            lastFollowPoint = nil
+            window?.invalidateCursorRects(for: self)
+        }
+    }
+
+    // The follow mouse: where the remote's pointer was last put, and whether
+    // its button is down for a press made here.
+    private var lastFollowPoint: CGPoint?
+    private var followHolding = false
+    private var trackingArea: NSTrackingArea?
+    /// No pointer at all: over the picture the remote's is the one to watch.
+    private static let blankCursor = NSCursor(image: NSImage(size: NSSize(width: 1, height: 1)), hotSpot: .zero)
 
     // The touchpad's gesture — the control page's (server/public/pob.js),
     // played on a mouse: how far the press has travelled, a tap's click kept
@@ -90,7 +113,48 @@ final class IOFrameNSView: NSView {
     override func acceptsFirstMouse(for _: NSEvent?) -> Bool { true }
 
     override func resetCursorRects() {
+        if follow {
+            addCursorRect(bounds, cursor: .arrow)
+            let rect = fitRect
+            if !rect.isEmpty { addCursorRect(rect, cursor: Self.blankCursor) }
+            return
+        }
         addCursorRect(bounds, cursor: touchpad ? .arrow : .crosshair)
+    }
+
+    override func updateTrackingAreas() {
+        if let trackingArea { removeTrackingArea(trackingArea) }
+        let area = NSTrackingArea(rect: .zero,
+                                  options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        trackingArea = area
+        super.updateTrackingAreas()
+    }
+
+    /// The follow mouse: puts the remote's pointer where this one is over the
+    /// picture, and hides this one there. Off the picture this one shows again
+    /// and the remote's stays — unless the button is down, when it is kept to
+    /// the picture's edge so a drag goes on to it.
+    private func followTo(_ event: NSEvent) {
+        let p = remotePoint(event, clamped: followHolding)
+        if p == nil {
+            NSCursor.arrow.set()
+            return
+        }
+        Self.blankCursor.set()
+        guard let p, p != lastFollowPoint else { return }
+        lastFollowPoint = p
+        send(["action": "follow", "x": p.x, "y": p.y])
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        if follow { followTo(event) }
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        if follow, !followHolding { NSCursor.arrow.set() }
+        super.mouseExited(with: event)
     }
 
     /// Remote pixels per point of mouse travel: the picture's scale, so
@@ -118,6 +182,10 @@ final class IOFrameNSView: NSView {
     /// Lets go of whatever the touchpad holds: a held button is let go, or it
     /// would stay down on the remote, and a tap still waiting is dropped.
     private func endTouch() {
+        if followHolding {
+            followHolding = false
+            send(["action": "release"])
+        }
         pendingClick?.cancel()
         pendingClick = nil
         if holding {
@@ -158,9 +226,12 @@ final class IOFrameNSView: NSView {
     private var keyMonitor: Any?
 
     func setFrame(_ image: CGImage?, sourceSize: CGSize) {
+        let before = fitRect
         self.image = image
         self.sourceSize = sourceSize
         needsDisplay = true
+        // The hidden pointer's rect is the picture's, which moves with its size.
+        if follow, fitRect != before { window?.invalidateCursorRects(for: self) }
     }
 
     override func layout() {
@@ -203,15 +274,20 @@ final class IOFrameNSView: NSView {
     }
 
     /// A point in the view, as a position in the remote's pixels — or nil off
-    /// the picture.
-    private func remotePoint(_ event: NSEvent) -> CGPoint? {
+    /// the picture, unless clamped, when it is the nearest point on it.
+    private func remotePoint(_ event: NSEvent, clamped: Bool = false) -> CGPoint? {
         let rect = fitRect
         guard !rect.isEmpty, sourceSize.width > 0, sourceSize.height > 0 else { return nil }
-        let p = convert(event.locationInWindow, from: nil)
-        guard rect.contains(p) else { return nil }
+        var p = convert(event.locationInWindow, from: nil)
+        if clamped {
+            p.x = min(max(p.x, rect.minX), rect.maxX)
+            p.y = min(max(p.y, rect.minY), rect.maxY)
+        } else if !rect.contains(p) {
+            return nil
+        }
         return CGPoint(
-            x: ((p.x - rect.minX) / rect.width * sourceSize.width).rounded(),
-            y: ((p.y - rect.minY) / rect.height * sourceSize.height).rounded()
+            x: min(((p.x - rect.minX) / rect.width * sourceSize.width).rounded(), sourceSize.width - 1),
+            y: min(((p.y - rect.minY) / rect.height * sourceSize.height).rounded(), sourceSize.height - 1)
         )
     }
 
@@ -226,6 +302,16 @@ final class IOFrameNSView: NSView {
         // A borderless window's click does not bring the app forward on its
         // own, and the keys that follow go to the app in front.
         if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true) }
+        if follow {
+            // The button goes down where the pointer is, which is first put
+            // where this one is — a click that activated the window came
+            // with no move before it.
+            guard remotePoint(event) != nil, !followHolding else { return }
+            followTo(event)
+            followHolding = true
+            send(["action": "press"])
+            return
+        }
         if touchpad {
             travelled = .zero
             moveRest = .zero
@@ -249,6 +335,10 @@ final class IOFrameNSView: NSView {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        if follow {
+            followTo(event)
+            return
+        }
         if touchpad {
             travelled.x += event.deltaX
             travelled.y += event.deltaY
@@ -271,6 +361,14 @@ final class IOFrameNSView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
+        if follow {
+            guard followHolding else { return }
+            followTo(event)
+            followHolding = false
+            send(["action": "release"])
+            if remotePoint(event) == nil { NSCursor.arrow.set() }
+            return
+        }
         if touchpad {
             let still = hypot(travelled.x, travelled.y) <= Self.tapSlop
             if holding {

@@ -86,6 +86,7 @@ struct InstanceContentView: View {
                     image: bridge.ioFrame,
                     sourceSize: bridge.ioFrameSource,
                     touchpad: bridge.ioMouse == "relative",
+                    follow: bridge.ioMouse == "follow",
                     onWidth: { width in bridge.watchIO(on: true, maxWidth: width) },
                     onInput: { params in bridge.sendIOInput(params) }
                 )

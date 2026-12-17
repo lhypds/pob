@@ -46,7 +46,8 @@ final class CoreBridge: ObservableObject {
     @Published var ioFrame: CGImage?
     @Published var ioFrameSource = CGSize.zero
     /// How the remote's pointer is moved: "absolute" — a click on the frame
-    /// lands there — or "relative", where the window is a touchpad for it.
+    /// lands there — "relative", where the window is a touchpad for it, or
+    /// "follow", where the remote's pointer follows the mouse over the frame.
     @Published var ioMouse = "absolute"
     /// Whether the IO dialog is up. Set by the toolbar's IO button, and by the
     /// Go core (ui.open "io") for the menu page.
