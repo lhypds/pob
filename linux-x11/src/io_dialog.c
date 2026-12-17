@@ -25,7 +25,13 @@ typedef struct {
 
     GtkWidget *kind_btn[2];
     GtkWidget *device_row, *device_combo, *refresh_btn;
-    GtkWidget *camera_row, *size, *fps;
+    GtkWidget *camera_row, *size, *fps; // the entries of the two combos below
+    GtkWidget *size_combo, *fps_combo;
+    // What the camera captures at, as the core read it, and which camera that
+    // is of; a request out for it.
+    JsonArray *formats;
+    gchar *formats_device;
+    gboolean listing_formats;
     GtkWidget *url_row, *in_url;
     GtkWidget *screen_w, *screen_h;
     GtkWidget *out_combo, *out_url, *scan_btn;
@@ -290,10 +296,97 @@ static void list_devices_once(void) {
     if (D->loaded && previewing() && !D->listed) load_devices();
 }
 
+// The rates the size typed takes — or any size takes, with none typed —
+// fastest first, without repeats.
+static void fill_fps(void) {
+    gchar *size = entry_text(D->size);
+    gtk_combo_box_text_remove_all(GTK_COMBO_BOX_TEXT(D->fps_combo));
+    GArray *rates = g_array_new(FALSE, FALSE, sizeof(int));
+    for (guint i = 0; D->formats && i < json_array_get_length(D->formats); i++) {
+        JsonNode *node = json_array_get_element(D->formats, i);
+        if (!JSON_NODE_HOLDS_OBJECT(node)) continue;
+        JsonObject *f = json_node_get_object(node);
+        if (*size && !g_str_equal(str_member(f, "size", ""), size)) continue;
+        JsonArray *fps = arr_member(f, "fps");
+        for (guint j = 0; fps && j < json_array_get_length(fps); j++) {
+            int r = (int)json_array_get_int_element(fps, j);
+            gboolean seen = FALSE;
+            for (guint k = 0; k < rates->len; k++)
+                if (g_array_index(rates, int, k) == r) seen = TRUE;
+            if (!seen) g_array_append_val(rates, r);
+        }
+    }
+    for (guint i = 1; i < rates->len; i++) // insertion sort, fastest first
+        for (guint k = i; k > 0 && g_array_index(rates, int, k) > g_array_index(rates, int, k - 1); k--) {
+            int t = g_array_index(rates, int, k);
+            g_array_index(rates, int, k) = g_array_index(rates, int, k - 1);
+            g_array_index(rates, int, k - 1) = t;
+        }
+    for (guint i = 0; i < rates->len; i++) {
+        gchar *text = g_strdup_printf("%d", g_array_index(rates, int, i));
+        gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(D->fps_combo), text);
+        g_free(text);
+    }
+    g_array_free(rates, TRUE);
+    g_free(size);
+}
+
+static void fill_sizes(void) {
+    gtk_combo_box_text_remove_all(GTK_COMBO_BOX_TEXT(D->size_combo));
+    for (guint i = 0; D->formats && i < json_array_get_length(D->formats); i++) {
+        JsonNode *node = json_array_get_element(D->formats, i);
+        if (JSON_NODE_HOLDS_OBJECT(node))
+            gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(D->size_combo),
+                                           str_member(json_node_get_object(node), "size", ""));
+    }
+    fill_fps();
+}
+
+static void load_formats(gboolean again);
+
+static void on_formats(JsonObject *reply, const char *error, gpointer data) {
+    if (!alive(data)) return;
+    D->listing_formats = FALSE;
+    gchar *asked = g_strdup(D->formats_device);
+    if (D->formats) json_array_unref(D->formats);
+    D->formats = NULL;
+    JsonArray *list = error ? NULL : arr_member(reply, "formats");
+    if (list) D->formats = json_array_ref(list);
+    fill_sizes();
+    // The pick moved on while this was out.
+    gchar *now = selected_device();
+    if (g_strcmp0(now, asked) != 0) load_formats(FALSE);
+    g_free(now);
+    g_free(asked);
+}
+
+// Reads what the picked camera captures at, once a camera, for the size and
+// rate dropdowns; empty in either is still the camera's own.
+static void load_formats(gboolean again) {
+    if (!D->loaded || !previewing() || D->listing_formats) return;
+    gchar *device = selected_device();
+    if (!again && D->formats_device && g_str_equal(device, D->formats_device)) {
+        g_free(device);
+        return;
+    }
+    g_free(D->formats_device);
+    D->formats_device = device;
+    D->listing_formats = TRUE;
+    JsonObject *params = json_object_new();
+    json_object_set_string_member(params, "device", device);
+    core_bridge_io_request("formats", params, on_formats, GUINT_TO_POINTER(D->gen));
+}
+
+static void on_size_changed(GtkComboBox *combo, gpointer data) {
+    (void)combo; (void)data;
+    if (D) fill_fps();
+}
+
 static void on_refresh_clicked(GtkButton *b, gpointer d) {
     (void)b; (void)d;
     say("", FALSE);
     load_devices();
+    load_formats(TRUE);
 }
 
 // ── form <-> config ─────────────────────────────────────────────────────────
@@ -1014,6 +1107,7 @@ static void pick_changed(void) {
     }
     g_free(D->pick_key);
     D->pick_key = key;
+    load_formats(FALSE);
     clear_pixbuf(&D->raw);
     set_text(&D->raw_empty, previewing() ? "Opening the camera…" : (has_raw() ? "" : NO_RAW));
     gtk_widget_queue_draw(D->raw_area);
@@ -1192,6 +1286,8 @@ static void on_destroy(GtkWidget *widget, gpointer data) {
     if (D->repeat_timer) g_source_remove(D->repeat_timer);
     if (D->nudge_timer) g_source_remove(D->nudge_timer);
     g_free(D->kept);
+    if (D->formats) json_array_unref(D->formats);
+    g_free(D->formats_device);
     if (D->config) json_object_unref(D->config);
     g_ptr_array_unref(D->device_ids);
     g_ptr_array_unref(D->found_ids);
@@ -1300,8 +1396,22 @@ void io_dialog_show(void) {
     g_signal_connect(D->device_combo, "changed", G_CALLBACK(on_device_changed), NULL);
 
     D->camera_row = row(D->hw_box, "Size / fps");
-    D->size = entry(D->camera_row, "1280x720", 12, FALSE);
-    D->fps = entry(D->camera_row, "auto", 6, FALSE);
+    // Dropdowns of what the camera says it captures at, still typed into:
+    // empty is its own choice.
+    D->size_combo = gtk_combo_box_text_new_with_entry();
+    D->size = gtk_bin_get_child(GTK_BIN(D->size_combo));
+    gtk_entry_set_placeholder_text(GTK_ENTRY(D->size), "auto");
+    gtk_entry_set_width_chars(GTK_ENTRY(D->size), 12);
+    g_signal_connect(D->size_combo, "changed", G_CALLBACK(on_size_changed), NULL);
+    gtk_box_pack_start(GTK_BOX(D->camera_row), D->size_combo, FALSE, FALSE, 0);
+    D->fps_combo = gtk_combo_box_text_new_with_entry();
+    D->fps = gtk_bin_get_child(GTK_BIN(D->fps_combo));
+    gtk_entry_set_placeholder_text(GTK_ENTRY(D->fps), "auto");
+    gtk_entry_set_width_chars(GTK_ENTRY(D->fps), 6);
+    gtk_box_pack_start(GTK_BOX(D->camera_row), D->fps_combo, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(D->camera_row),
+                       help_button("What the camera captures at, as it says it can. Empty is its own choice, which for a capture card may be less than it can do: pick the largest size for the sharpest picture of the screen. The list is read from the camera when it is picked.", NULL),
+                       FALSE, FALSE, 0);
 
     D->url_row = row(D->hw_box, "Picture");
     D->in_url = entry(D->url_row, "http://camera.local/snapshot.jpg — or an MJPEG stream", 0, TRUE);

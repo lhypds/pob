@@ -129,13 +129,25 @@ struct IOSettingsView: View {
                         .help("Look for cameras again")
                 }
                 row("Size / fps") {
-                    TextField("1280x720", text: $model.size)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(width: 110)
-                    TextField("auto", text: $model.fps)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(width: 70)
+                    Picker("", selection: $model.size) {
+                        ForEach(model.sizeChoices, id: \.self) { size in
+                            Text(size.isEmpty ? "auto — the camera's own" : size).tag(size)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 210)
+                    Picker("", selection: $model.fps) {
+                        ForEach(model.fpsChoices, id: \.self) { fps in
+                            Text(fps.isEmpty ? "auto" : "\(fps) fps").tag(fps)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 110)
+                    if model.listingFormats {
+                        ProgressView().controlSize(.small)
+                    }
                     Spacer()
+                    HelpButton(text: "What the camera captures at, as it says it can. Auto is its own choice, which for a capture card may be less than it can do: pick the largest size for the sharpest picture of the screen. The list is read from the camera when it is picked.")
                 }
             } else {
                 row("Picture") {
@@ -573,6 +585,9 @@ final class IOSettingsModel: ObservableObject {
     @Published var busy = false
     @Published var probing = false
     @Published var listing = false
+    /// What each camera captures at, by device, as the core read it.
+    @Published private var formats: [String: [(size: String, fps: [Int])]] = [:]
+    @Published var listingFormats = false
     @Published var scanning = false
     @Published var boards: [Board] = []
     @Published var detecting = false
@@ -628,6 +643,46 @@ final class IOSettingsModel: ObservableObject {
             rows.append(DeviceChoice(id: device, label: device))
         }
         return rows
+    }
+
+    /// The sizes offered: auto, then the camera's, largest first, and the one
+    /// io.json names even when the camera does not list it.
+    var sizeChoices: [String] {
+        var rows = [""] + (formats[device] ?? []).map(\.size)
+        let size = self.size.trimmingCharacters(in: .whitespaces)
+        if !size.isEmpty, !rows.contains(size) { rows.append(size) }
+        return rows
+    }
+
+    /// The rates offered: auto, then those the size picked takes — or any size
+    /// takes, at auto — fastest first, and the one io.json names.
+    var fpsChoices: [String] {
+        let list = formats[device] ?? []
+        let rates = size.isEmpty ? list.flatMap(\.fps) : list.first { $0.size == size }?.fps ?? []
+        var rows = [""] + Array(Set(rates)).sorted(by: >).map(String.init)
+        let fps = self.fps.trimmingCharacters(in: .whitespaces)
+        if !fps.isEmpty, fps != "0", !rows.contains(fps) { rows.append(fps) }
+        return rows
+    }
+
+    /// Reads what the picked camera captures at, once a camera.
+    private func loadFormats(again: Bool = false) {
+        guard let bridge, previewing, !listingFormats else { return }
+        if again { formats[device] = nil }
+        guard formats[device] == nil else { return }
+        let asked = device
+        listingFormats = true
+        bridge.ioRequest("formats", ["device": asked]) { [weak self] result in
+            guard let self else { return }
+            self.listingFormats = false
+            if case let .success(body) = result {
+                self.formats[asked] = (body["formats"] as? [[String: Any]] ?? []).map {
+                    (size: $0["size"] as? String ?? "", fps: ($0["fps"] as? [Any] ?? []).compactMap { ($0 as? NSNumber)?.intValue })
+                }
+            }
+            // The pick moved on while this was out.
+            if asked != self.device { self.loadFormats() }
+        }
     }
 
     /// The tick the camera's picture is refetched on. The model's own, not
@@ -821,6 +876,7 @@ final class IOSettingsModel: ObservableObject {
     func refreshDevices() {
         say("")
         loadDevices()
+        loadFormats(again: true)
     }
 
     private func loadDevices() {
@@ -943,6 +999,7 @@ final class IOSettingsModel: ObservableObject {
     func pickChanged() {
         guard loaded else { return }
         listDevicesOnce()
+        loadFormats()
         rawImage = nil
         rawEmpty = previewing ? "Opening the camera…" : (hasRaw ? "" : Self.noRaw)
         refreshRaw()

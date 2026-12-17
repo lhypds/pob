@@ -62,8 +62,8 @@ Pointer:
 | `click(x?, y?)` | numbers, both or none | Left-click at the cursor. With `(x, y)`, go to that absolute position and click there |
 | `rightClick(x?, y?)` | numbers, both or none | Right-click, the same two ways |
 | `doubleClick(x?, y?)` | numbers, both or none | Double-click, the same two ways |
-| `drag(dx, dy)` | numbers | Drag from the cursor by `(dx, dy)`. The cursor ends at the new position |
-| `dragTo(x, y)` | numbers | Drag from the cursor to an absolute position. The cursor ends there |
+| `drag(dx, dy, hold?, stay?)` | numbers, then up to two times | Drag from the cursor by `(dx, dy)`. The cursor ends at the new position. See [Hold and stay](#hold-and-stay) |
+| `dragTo(x, y, hold?, stay?)` | numbers, then up to two times | Drag from the cursor to an absolute position. The cursor ends there |
 | `scroll(dx, dy)` | numbers | Scroll at the cursor. `dy > 0` down, `dy < 0` up, `dx > 0` right |
 
 Keyboard and timing:
@@ -73,6 +73,28 @@ Keyboard and timing:
 | `typeText(text)` | one string | Type text at the current keyboard focus |
 | `keyPress(key)` | one string | Press a key, with `+`-joined modifiers in front of it — `return`, `cmd+v`, `ctrl+shift+t`. A single character presses the key that produces it here, shift and all: `"*"`, `"="`, `"+"`. See [Key names](../Pob/04_Keys.md) |
 | `sleep(time)` | one time | Pause — `sleep(250ms)`, `sleep(3s)`, `sleep(10m)`, `sleep(10h5m)` |
+
+
+Hold and stay
+-------------
+
+A drag is pressed where the cursor is, held there for `hold`, moved across to where it ends in a
+third of a second, rested there for `stay`, and let go. Both are times, and both may be left off:
+`hold` is `200ms` and `stay` is none unless the statement says otherwise, and `stay` may be left
+off on its own.
+
+```
+drag(400, 0)                 // held 200ms, let go on arrival
+dragTo(640, 400, 500ms)      // held half a second, let go on arrival
+dragTo(640, 400, 0ms, 1s)    // straight off, and a second over the drop
+```
+
+The hold is what an app tells a drag from a click by. Most windows' titlebars are moved by the
+system itself and would take a drag without one, but an app that draws its own — Chrome's tab strip
+is its titlebar — and every drag-and-drop in a web page have to hear about the press and decide it
+is a drag before the system's drag starts. One that has moved off before they have decided is no
+drag at all. Lengthen `hold` for those; give a `stay` to a drop target that opens or highlights only
+once something has been held over it.
 
 
 Relative and absolute

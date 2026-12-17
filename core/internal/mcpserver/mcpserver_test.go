@@ -40,6 +40,8 @@ type fakeShell struct {
 	// message it answers with — a key it cannot resolve is the one that
 	// happens in practice.
 	refusals map[string]string
+	// The params of the last mouse.drag, as the shell was handed them.
+	lastDrag map[string]any
 }
 
 // refuse makes the shell answer one method with an error, the way a real one
@@ -111,6 +113,9 @@ func (f *fakeShell) handle(method string, params map[string]any) map[string]any 
 	case "cursor.reset":
 		f.pos = bridge.Point{X: 20, Y: 20}
 	case "cursor.move", "mouse.drag":
+		if method == "mouse.drag" {
+			f.lastDrag = params
+		}
 		f.pos.X += num("dx")
 		f.pos.Y += num("dy")
 	case "screenshot.capture":
@@ -1029,5 +1034,52 @@ func TestToolCallsSurviveWithoutARecorder(t *testing.T) {
 	srv, _ := newTestServer(t)
 	if resp := srv.callTool(1, "click", map[string]any{"x": 10.0, "y": 10.0}); resp["error"] != nil {
 		t.Errorf("call failed without a recorder: %v", resp["error"])
+	}
+}
+
+func (f *fakeShell) dragNow() map[string]any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.lastDrag
+}
+
+// A drag holds the button down before it sets off — 200 ms when nothing says,
+// what hold says when it does — and lets go once it arrives unless stay asks
+// for a rest over the drop. Chrome's tab strip and a page's drag-and-drop both
+// miss a drag that has moved off before they have picked it up.
+func TestADragHoldsAndStays(t *testing.T) {
+	srv, shell := newTestServer(t)
+	rec := &fakeRecorder{on: true}
+	srv.SetRecorder(rec)
+	if _, err := srv.br.MoveCursorTo(100, 100); err != nil {
+		t.Fatalf("seed move: %v", err)
+	}
+	waits := func() (any, any) { d := shell.dragNow(); return d["hold"], d["stay"] }
+
+	got := resultText(t, srv.callTool(1, "drag_to", map[string]any{"x": 300.0, "y": 100.0}))
+	if want := "Dragged. Cursor at (300, 100)."; got != want {
+		t.Errorf("drag_to: got %q, want %q", got, want)
+	}
+	if hold, stay := waits(); hold != 200.0 || stay != 0.0 {
+		t.Errorf("default drag held %v and stayed %v, want 200 and 0", hold, stay)
+	}
+
+	resultText(t, srv.callTool(1, "drag", map[string]any{"dx": -50.0, "dy": 0.0, "hold": 600.0, "stay": "300"}))
+	if hold, stay := waits(); hold != 600.0 || stay != 300.0 {
+		t.Errorf("drag held %v and stayed %v, want 600 and 300", hold, stay)
+	}
+	if pos := shell.posNow(); pos.X != 250 || pos.Y != 100 {
+		t.Errorf("drag ended at (%d, %d), want (250, 100)", pos.X, pos.Y)
+	}
+
+	for _, bad := range []any{-1.0, 10001.0, "soon"} {
+		if resp := srv.callTool(1, "drag", map[string]any{"dx": 1.0, "dy": 1.0, "hold": bad}); resp["error"] == nil {
+			t.Errorf("hold %v was accepted", bad)
+		}
+	}
+
+	want := []string{"drag(200, 0)", "drag(-50, 0, 600ms, 300ms)"}
+	if got := rec.recorded(); strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("recorded %q, want %q", got, want)
 	}
 }

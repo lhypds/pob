@@ -253,7 +253,7 @@ func TestOperatorAgainstABoard(t *testing.T) {
 	if err := op.scroll(0, 80); err != nil {
 		t.Fatal(err)
 	}
-	if err := op.drag(10, 5); err != nil {
+	if err := op.drag(10, 5, bridge.DragTiming{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := op.reset(); err != nil {
@@ -303,7 +303,7 @@ func TestOperatorRefusesABoardThatCannotPosition(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Errorf("moveTo said %v, want it to mention %q", err, c.want)
 			}
-			if op.drag(10, 5) == nil || op.dragPath("1,1,0;5,5,10") == nil {
+			if op.drag(10, 5, bridge.DragTiming{}) == nil || op.dragPath("1,1,0;5,5,10") == nil {
 				t.Error("a drag went ahead")
 			}
 			if len(got.all()) != 0 {
@@ -335,7 +335,7 @@ func TestOperatorAgainstAPob(t *testing.T) {
 	op := newOperator(srv.URL, true, "gui", false)
 	op.setBounds(3000, 2000)
 	_ = op.moveTo(640, 400)
-	_ = op.drag(10, 5)
+	_ = op.drag(10, 5, bridge.DragTiming{})
 	_ = op.reset()
 	// A recorded drag goes through whole; the cursor ends where it ends.
 	if err := op.dragPath("100,100,0;130,110,20;160,120,40"); err != nil {

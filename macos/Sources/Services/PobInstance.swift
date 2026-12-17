@@ -21,6 +21,9 @@ final class PobInstance: NSObject, ObservableObject {
 
     private(set) weak var window: NSWindow?
     private var clickThroughEnabled = false
+    /// Whether the window shows a remote frame (IO in pob or hardware mode):
+    /// a picture to click on, with nothing behind it to pass a click to.
+    private var showsRemote = false
     private var clickThroughPoll: Timer?
     /// True while MouseService is posting an automation burst at the app below,
     /// during which the click-through decision below is suspended — see
@@ -537,8 +540,9 @@ final class PobInstance: NSObject, ObservableObject {
     private static let clickThroughPollInterval: TimeInterval = 0.05
 
     /// Called by the view whenever isExecuting or isTargeting changes.
-    func setClickThrough(_ enabled: Bool) {
+    func setClickThrough(_ enabled: Bool, remote: Bool = false) {
         clickThroughEnabled = enabled
+        showsRemote = remote
         updateClickThroughPolling()
         updateIgnoresMouseEvents()
     }
@@ -553,7 +557,7 @@ final class PobInstance: NSObject, ObservableObject {
     private func updateClickThroughPolling() {
         // Fullscreen always polls: everything passes through there but the dot,
         // and the dot has the same blind spot the edges do.
-        let wanted = window != nil && (clickThroughEnabled || isFullscreen)
+        let wanted = window != nil && (clickThroughEnabled || (isFullscreen && !showsRemote))
         guard wanted != (clickThroughPoll != nil) else { return }
 
         guard wanted else {
@@ -615,6 +619,12 @@ final class PobInstance: NSObject, ObservableObject {
         // covers every pixel the user has. Ahead of the check below for exactly
         // that reason, so no saved state and no mode can end in a screen that
         // answers to nobody.
+        // A remote frame is the exception: the whole display is then the
+        // remote's screen, and every click on it is meant for the remote.
+        if isFullscreen, showsRemote {
+            setIgnoresMouseEvents(false, on: window)
+            return
+        }
         if isFullscreen {
             let onDot = NSEvent.pressedMouseButtons == 0
                 ? menuDotRectInScreen(for: window.frame).contains(NSEvent.mouseLocation)

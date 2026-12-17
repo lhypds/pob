@@ -371,9 +371,16 @@ static void dispatch(JsonObject *msg) {
         if (id) mouse_enqueue_job(MOUSE_JOB_DOUBLE_CLICK, id, 0, 0, NULL);
 
     } else if (g_str_equal(method, "mouse.drag")) {
-        if (id) mouse_enqueue_job(MOUSE_JOB_DRAG, id,
-                                  member_double(params, "dx", 0),
-                                  member_double(params, "dy", 0), NULL);
+        // Hold and stay ride in the job's text, as "hold,stay" in ms.
+        if (id) {
+            gchar *timing = g_strdup_printf("%d,%d",
+                                            (int)member_double(params, "hold", 50),
+                                            (int)member_double(params, "stay", 0));
+            mouse_enqueue_job(MOUSE_JOB_DRAG, id,
+                              member_double(params, "dx", 0),
+                              member_double(params, "dy", 0), timing);
+            g_free(timing);
+        }
 
     } else if (g_str_equal(method, "mouse.dragPath")) {
         const gchar *path = params

@@ -164,15 +164,22 @@ func cmdMove(inst *Instance, args []string) {
 	fmt.Println(text)
 }
 
-// cmdDrag is `pob drag x1 y1 x2 y2`: pressed at the first point and let go at
-// the second.
+// cmdDrag is `pob drag x1 y1 x2 y2 [hold [stay]]`: pressed at the first point
+// and let go at the second, held down hold ms before setting off and resting
+// stay ms over the drop — the drag_to tool's own defaults when not given.
 func cmdDrag(inst *Instance, args []string) {
-	if len(args) != 4 {
-		fail("`pob drag x1 y1 x2 y2` — where the drag starts and where it ends")
+	if len(args) < 4 || len(args) > 6 {
+		fail("`pob drag x1 y1 x2 y2 [hold [stay]]` — where the drag starts and where it ends, and the milliseconds it waits at each")
 	}
-	at := numbers(args, "drag", "x1 y1 x2 y2")
+	at := numbers(args, "drag", "x1 y1 x2 y2 [hold [stay]]")
+	drop := map[string]any{"x": at[2], "y": at[3]}
+	for i, key := range []string{"hold", "stay"} {
+		if 4+i < len(at) {
+			drop[key] = at[4+i]
+		}
+	}
 	callTool(inst, "move_to", map[string]any{"x": at[0], "y": at[1]})
-	text, _ := callTool(inst, "drag_to", map[string]any{"x": at[2], "y": at[3]})
+	text, _ := callTool(inst, "drag_to", drop)
 	fmt.Println(text)
 }
 

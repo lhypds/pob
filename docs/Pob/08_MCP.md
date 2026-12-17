@@ -185,6 +185,15 @@ The cursor is held inside the Pob window: a move that would take it past an
 edge stops at the edge, since everything it addresses — what the screenshots
 show, what the clicks are aimed through — is inside that window.
 
+A drag holds the button down on the source for `hold` milliseconds before it
+sets off, moves across in a third of a second, and rests over the drop for
+`stay` milliseconds before letting go — 200 and 0 when left out, each from 0
+to 10000. An app that decides for itself what a press is — Chrome's tab strip,
+which is its titlebar, and any web page's drag-and-drop — misses a drag that is
+over before it has decided, so those may want a longer `hold`. A recorded drag
+is written with its waits only when they are not the defaults:
+`drag(200, 0, 600ms, 0ms)`. See [Hold and stay](../Macro%20PSL/06_Calls.md#hold-and-stay).
+
 
 Tools
 -----
@@ -204,8 +213,8 @@ Pointer:
 | `move` | `dx`, `dy`: number | Nudge the cursor by a relative offset. |
 | `move_to` | `x`, `y`: number | Move the cursor to an absolute position. |
 | `click` / `right_click` / `double_click` | `x?`, `y?`: number, both or neither | Click. With `x` and `y`, move to that absolute position and click there, in one step; with neither, click where the cursor already is. |
-| `drag` | `dx`, `dy`: number | Drag from the cursor position by a relative offset. |
-| `drag_to` | `x`, `y`: number | Drag from the cursor position to an absolute position. |
+| `drag` | `dx`, `dy`: number, `hold?`, `stay?`: number | Drag from the cursor position by a relative offset. |
+| `drag_to` | `x`, `y`: number, `hold?`, `stay?`: number | Drag from the cursor position to an absolute position. |
 | `scroll` | `dx`, `dy`: number | Scroll at the cursor position. `dy > 0` scrolls down, `dx > 0` scrolls right. To scroll one pane, `move_to` it first. |
 
 Keyboard and timing:

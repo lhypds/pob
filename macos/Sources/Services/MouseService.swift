@@ -203,14 +203,22 @@ class MouseService: ObservableObject {
     /// `onProgress` is called with the interpolation fraction after each drag
     /// step, so the overlay cursor can track the real pointer instead of
     /// sitting at the start position until the drag completes.
-    func performDrag(from: CGPoint, to: CGPoint, onProgress: ((CGFloat) -> Void)? = nil) async {
+    ///
+    /// `hold` is how long the button stays down before the pointer sets off,
+    /// and `stay` how long it rests at the end before letting go, both in
+    /// milliseconds. An app that decides for itself what a press is —
+    /// Chrome's tab strip, a web page's drag-and-drop — misses a drag that has
+    /// moved off before it has picked it up.
+    func performDrag(from: CGPoint, to: CGPoint, hold: Int = 50, stay: Int = 0,
+                     onProgress: ((CGFloat) -> Void)? = nil) async
+    {
         await passThrough(arrivingAt: from) {
             if let down = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown,
                                   mouseCursorPosition: from, mouseButton: .left)
             {
                 down.post(tap: .cghidEventTap)
             }
-            try? await Task.sleep(nanoseconds: 50_000_000)
+            try? await Task.sleep(nanoseconds: UInt64(max(0, hold)) * 1_000_000)
             let steps = 20
             for i in 1 ... steps {
                 let t = CGFloat(i) / CGFloat(steps)
@@ -223,6 +231,7 @@ class MouseService: ObservableObject {
                 onProgress?(t)
                 try? await Task.sleep(nanoseconds: 16_000_000)
             }
+            if stay > 0 { try? await Task.sleep(nanoseconds: UInt64(stay) * 1_000_000) }
             if let up = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp,
                                 mouseCursorPosition: to, mouseButton: .left)
             {

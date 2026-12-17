@@ -146,7 +146,7 @@ public static class MouseService
                 case MouseJobType.Click: DoClick(right: false); break;
                 case MouseJobType.RightClick: DoClick(right: true); break;
                 case MouseJobType.DoubleClick: DoDoubleClick(); break;
-                case MouseJobType.Drag: DoDrag(job.Dx, job.Dy); break;
+                case MouseJobType.Drag: DoDrag(job.Dx, job.Dy, job.Text); break;
                 case MouseJobType.DragPath: DoDragPath(job.Text); break;
                 case MouseJobType.Scroll: DoScroll(job.Dx, job.Dy); break;
                 case MouseJobType.Type: DoType(job.Text); break;
@@ -257,8 +257,20 @@ public static class MouseService
         RestorePointer(sx, sy);
     }
 
-    private static void DoDrag(double dx, double dy)
+    // timing is "hold,stay": how long the button stays down before the pointer
+    // sets off, and how long it rests at the end before letting go, in ms. An
+    // app that decides for itself what a press is — Chrome's tab strip, a web
+    // page's drag-and-drop — misses a drag that has moved off before it has
+    // picked it up.
+    private static void DoDrag(double dx, double dy, string? timing)
     {
+        int hold = 50, stay = 0;
+        var waits = (timing ?? "").Split(',');
+        if (waits.Length == 2)
+        {
+            if (int.TryParse(waits[0], out int h)) hold = Math.Max(0, h);
+            if (int.TryParse(waits[1], out int s)) stay = Math.Max(0, s);
+        }
         GetVirtualPos(out double px, out double py);
         double endX = px + dx, endY = py + dy;
 
@@ -267,7 +279,7 @@ public static class MouseService
             SavePointer(out int sx, out int sy);
             ArriveAt(rx, ry);
             ButtonEvent(right: false, press: true);
-            Thread.Sleep(50);
+            Thread.Sleep(hold);
             const int steps = 20; // match macOS: 20 interpolated moves, ~16 ms apart
             for (int i = 1; i <= steps; i++)
             {
@@ -278,6 +290,7 @@ public static class MouseService
                 PostDisplayPos(px + (endX - px) * t, py + (endY - py) * t);
                 Thread.Sleep(16);
             }
+            if (stay > 0) Thread.Sleep(stay);
             ButtonEvent(right: false, press: false);
             RestorePointer(sx, sy);
         }

@@ -101,7 +101,7 @@ window on that machine's screen. See [Microsandbox](16_Microsandbox.md).
 | `view` | Save a picture of what Pob frames and print its path and size — see **Operating the machine** below. `view x y width height` is that region of the last view at the same scale, `--zoom` returns the region at the screen's own resolution, `--out FILE` says where to save it and `--cursor` draws the virtual cursor in |
 | `click [x y]`, `rightclick`, `doubleclick` | Click at that point of the last view, or where the cursor already is |
 | `move x y` | Move the cursor to that point |
-| `drag x1 y1 x2 y2` | Press at the first point and release at the second |
+| `drag x1 y1 x2 y2 [hold [stay]]` | Press at the first point and release at the second, holding the press `hold` ms before moving and resting `stay` ms over the drop (200 and 0 when not given) |
 | `scroll dx dy [x y]` | Scroll that far — `dy > 0` is down — at that point, or under the cursor |
 | `type <text>` | Type text at the keyboard focus |
 | `key <key>…` | Press keys in turn — `return`, `escape`, `cmd+v`; see [Key names](04_Keys.md) |
@@ -252,7 +252,7 @@ server's grid, and the two share it: each command is one of its
 | `view [x y width height] [--zoom] [--cursor] [--out FILE]` | `take_screenshot` |
 | `click`, `rightclick`, `doubleclick` `[x y]` | `click`, `right_click`, `double_click` |
 | `move x y` | `move_to` |
-| `drag x1 y1 x2 y2` | `move_to`, then `drag_to` |
+| `drag x1 y1 x2 y2 [hold [stay]]` | `move_to`, then `drag_to` |
 | `scroll dx dy [x y]` | `scroll`, after a `move_to` when a point is given |
 | `type <text>` | `type_text` |
 | `key <key>…` | `key_press`, once per key |

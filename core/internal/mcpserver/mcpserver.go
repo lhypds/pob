@@ -500,6 +500,32 @@ func (s *Server) processRPC(method string, id any, params map[string]any) map[st
 	}
 }
 
+// dragTimingNote is what both drag tools say about their waits.
+var dragTimingNote = fmt.Sprintf("The button is held down for `hold` ms before setting off and rests "+
+	"over the drop for `stay` ms before letting go (defaults %d and %d) — longer ones for an app "+
+	"slow to pick a drag up, such as a browser's tab strip or a web page's drag-and-drop.",
+	bridge.DefaultDragHold, bridge.DefaultDragStay)
+
+// withDragTiming adds a drag tool's optional hold and stay to its arguments.
+func withDragTiming(properties map[string]any) map[string]any {
+	wait := func(description string) map[string]any {
+		return map[string]any{"type": "number", "minimum": 0, "maximum": bridge.MaxDragWait, "description": description}
+	}
+	properties["hold"] = wait(fmt.Sprintf("Milliseconds the button stays down on the drag source before it moves. Default %d.", bridge.DefaultDragHold))
+	properties["stay"] = wait(fmt.Sprintf("Milliseconds the cursor rests over the drop target before the button comes up. Default %d.", bridge.DefaultDragStay))
+	return properties
+}
+
+// macroDragTiming is how a drag's waits are written in a recorded macro:
+// nothing when they are the defaults, which is what a drag written without
+// them gets, and both as times otherwise — see drag in the Calls page.
+func macroDragTiming(t bridge.DragTiming) string {
+	if t.IsDefault() {
+		return ""
+	}
+	return fmt.Sprintf(", %dms, %dms", t.Hold, t.Stay)
+}
+
 func toolDefinitions() []any {
 	tool := func(name, description string, properties map[string]any, required []string) map[string]any {
 		if properties == nil {
@@ -588,16 +614,16 @@ func toolDefinitions() []any {
 			optionalXY(), nil),
 		tool("drag",
 			"Drag from the current virtual cursor position by (dx, dy), measured across the last "+
-				"screenshot. The cursor ends at the new position.",
-			map[string]any{
+				"screenshot. The cursor ends at the new position. "+dragTimingNote,
+			withDragTiming(map[string]any{
 				"dx": num("Horizontal drag offset, measured across the last screenshot. Positive = right."),
 				"dy": num("Vertical drag offset, measured across the last screenshot. Positive = down."),
-			}, []string{"dx", "dy"}),
+			}), []string{"dx", "dy"}),
 		tool("drag_to",
 			"Drag from the current virtual cursor position to an absolute position in the last "+
 				"screenshot's pixels. Place the cursor on the drag source first (move_to), then call "+
-				"this with the drop target.",
-			xy(), []string{"x", "y"}),
+				"this with the drop target. "+dragTimingNote,
+			withDragTiming(xy()), []string{"x", "y"}),
 		tool("scroll",
 			"Scroll at the current virtual cursor position. dy > 0 = scroll down, dy < 0 = scroll up, "+
 				"dx > 0 = scroll right. The scroll lands on whatever is under the cursor, so put the "+
@@ -698,6 +724,27 @@ func (s *Server) callTool(id any, name string, arguments map[string]any) map[str
 		x, y, bad = target()
 		return x, y, bad == nil, bad
 	}
+	// dragTiming reads a drag's optional hold and stay, in milliseconds. One
+	// left out is the default; one out of range is refused rather than cut down
+	// to size, so a call that asked for a minute's wait does not quietly get ten
+	// seconds.
+	dragTiming := func() (bridge.DragTiming, map[string]any) {
+		timing := bridge.DefaultDragTiming()
+		for _, field := range []struct {
+			key  string
+			into *int
+		}{{"hold", &timing.Hold}, {"stay", &timing.Stay}} {
+			if _, present := arguments[field.key]; !present {
+				continue
+			}
+			ms, ok := numArg(arguments, field.key)
+			if !ok || ms < 0 || ms > bridge.MaxDragWait {
+				return timing, rpcError(id, -32602, fmt.Sprintf("Tool %s: %s is milliseconds, from 0 to %d", name, field.key, bridge.MaxDragWait))
+			}
+			*field.into = int(ms)
+		}
+		return timing, nil
+	}
 
 	switch name {
 	case "take_screenshot":
@@ -778,22 +825,30 @@ func (s *Server) callTool(id any, name string, arguments map[string]any) map[str
 		return position(pos, err, action)
 
 	case "drag":
+		timing, bad := dragTiming()
+		if bad != nil {
+			return bad
+		}
 		dx, dy := optWindow("dx"), optWindow("dy")
-		pos, err := s.br.Drag(dx, dy)
+		pos, err := s.br.Drag(dx, dy, timing)
 		if err == nil {
-			s.record("drag(%d, %d)", int(dx), int(dy))
+			s.record("drag(%d, %d%s)", int(dx), int(dy), macroDragTiming(timing))
 		}
 		return position(pos, err, "Dragged")
 
 	case "drag_to":
+		timing, bad := dragTiming()
+		if bad != nil {
+			return bad
+		}
 		x, y, bad := target()
 		if bad != nil {
 			return bad
 		}
 		from, tracked := s.originForMove()
-		pos, err := s.br.DragTo(x, y)
+		pos, err := s.br.DragTo(x, y, timing)
 		if err == nil && tracked {
-			s.record("drag(%d, %d)", pos.X-from.X, pos.Y-from.Y)
+			s.record("drag(%d, %d%s)", pos.X-from.X, pos.Y-from.Y, macroDragTiming(timing))
 		}
 		return position(pos, err, "Dragged")
 

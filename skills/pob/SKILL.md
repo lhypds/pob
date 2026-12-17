@@ -65,6 +65,7 @@ pob doubleclick 640 400
 pob rightclick 640 400
 pob move 640 400                # hover
 pob drag 200 300 600 300        # press at the first point, release at the second
+pob drag 200 300 600 300 600 300  # hold 600 ms before moving, rest 300 ms before release
 pob scroll 0 400 640 400        # scroll 400 px down at that point (dx dy [x y])
 pob type "hello world"          # type at the keyboard focus — click the field first
 pob key return                  # one key

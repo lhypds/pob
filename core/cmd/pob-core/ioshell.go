@@ -270,7 +270,7 @@ func (s *ioShell) carryOut(params map[string]any) {
 			err = perr
 			break
 		}
-		end, derr := s.br.DragTo(num("x"), num("y"))
+		end, derr := s.br.DragTo(num("x"), num("y"), bridge.DefaultDragTiming())
 		err = derr
 		if err == nil {
 			record("drag(%d, %d)", end.X-start.X, end.Y-start.Y)
@@ -313,6 +313,7 @@ func (s *ioShell) carryOut(params map[string]any) {
 //	config   -> {"config": …, "state": …}
 //	set      {"config": …} -> the same, after applying and saving it
 //	devices  -> {"devices": [{"id": …, "name": …}]}
+//	formats  {"device": …} -> {"formats": [{"size": "1920x1080", "fps": [60, 30, …]}]}, largest first
 //	scan     -> {"boards": [{"url": …, "id": …}]}, the pico-hid boards on this network
 //	detect   {"camera": …} -> {"corners": [{"x": …, "y": …} × 4]}
 //	probe    {"url": …} -> {"instance": …, "url": …}
@@ -370,6 +371,16 @@ func (s *ioShell) answer(op string, params map[string]any) (map[string]any, erro
 			list = []pobio.Device{}
 		}
 		return map[string]any{"devices": list}, nil
+	case "formats":
+		device, _ := params["device"].(string)
+		list, err := s.io.Formats(device)
+		if err != nil {
+			return nil, err
+		}
+		if list == nil {
+			list = []pobio.Format{}
+		}
+		return map[string]any{"formats": list}, nil
 	case "scan":
 		boards, err := pobio.ScanBoards()
 		if err != nil {

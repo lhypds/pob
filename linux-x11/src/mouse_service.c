@@ -204,7 +204,16 @@ static void do_double_click(Display *dpy) {
     restore_pointer(dpy, sx, sy);
 }
 
-static void do_drag(Display *dpy, double dx, double dy) {
+// timing is "hold,stay": how long the button stays down before the pointer
+// sets off, and how long it rests at the end before letting go, in ms. An app
+// that decides for itself what a press is — a browser's tab strip, a web
+// page's drag-and-drop — misses a drag that has moved off before it has picked
+// it up.
+static void do_drag(Display *dpy, double dx, double dy, const char *timing) {
+    int hold = 50, stay = 0;
+    if (timing) sscanf(timing, "%d,%d", &hold, &stay);
+    if (hold < 0) hold = 0;
+    if (stay < 0) stay = 0;
     double px, py;
     mouse_get_virtual_pos(&px, &py);
     double end_x = px + dx, end_y = py + dy;
@@ -215,7 +224,7 @@ static void do_drag(Display *dpy, double dx, double dy) {
         save_pointer(dpy, &sx, &sy);
         arrive_at(dpy, rx, ry);
         fake_button(dpy, Button1, True);
-        g_usleep(50 * 1000);
+        g_usleep((gulong)hold * 1000);
         const int steps = 20; // match macOS: 20 interpolated moves, ~16 ms apart
         for (int i = 1; i <= steps; i++) {
             double t = (double)i / steps;
@@ -225,6 +234,7 @@ static void do_drag(Display *dpy, double dx, double dy) {
             post_display_pos(px + (end_x - px) * t, py + (end_y - py) * t);
             g_usleep(16 * 1000);
         }
+        if (stay > 0) g_usleep((gulong)stay * 1000);
         fake_button(dpy, Button1, False);
         restore_pointer(dpy, sx, sy);
     }
@@ -626,7 +636,7 @@ static gpointer worker_main(gpointer data) {
             case MOUSE_JOB_CLICK: do_click(dpy, Button1); break;
             case MOUSE_JOB_RIGHT_CLICK: do_click(dpy, Button3); break;
             case MOUSE_JOB_DOUBLE_CLICK: do_double_click(dpy); break;
-            case MOUSE_JOB_DRAG: do_drag(dpy, job->dx, job->dy); break;
+            case MOUSE_JOB_DRAG: do_drag(dpy, job->dx, job->dy, job->text); break;
             case MOUSE_JOB_DRAG_PATH: do_drag_path(dpy, job->text); break;
             case MOUSE_JOB_SCROLL: do_scroll(dpy, job->dx, job->dy); break;
             case MOUSE_JOB_TYPE: do_type(dpy, job->text); break;

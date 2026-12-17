@@ -57,8 +57,14 @@ public sealed class IODialog : Window
     private FrameworkElement _deviceRow = null!, _cameraRow = null!, _urlRow = null!;
     private readonly ComboBox _device = new();
     private readonly Button _refresh = new() { Content = "Refresh", ToolTip = "Look for cameras again" };
-    private readonly TextBox _size = new() { Width = 110 };
-    private readonly TextBox _fps = new() { Width = 60 };
+    // Dropdowns of what the camera says it captures at, still typed into:
+    // empty is its own choice.
+    private readonly ComboBox _size = new() { Width = 130, IsEditable = true };
+    private readonly ComboBox _fps = new() { Width = 70, IsEditable = true };
+    // What the camera captures at, as the core read it, and which camera.
+    private readonly List<(string Size, int[] Fps)> _formats = new();
+    private string? _formatsDevice;
+    private bool _listingFormats;
     private readonly TextBox _inUrl = new();
     private readonly TextBox _screenW = new() { Width = 70 };
     private readonly TextBox _screenH = new() { Width = 70 };
@@ -271,6 +277,7 @@ public sealed class IODialog : Window
         {
             Say("");
             LoadDevices();
+            LoadFormats(true);
         };
         // The combo is emptied and refilled when the cameras are listed; only
         // where it settles is a pick.
@@ -279,9 +286,12 @@ public sealed class IODialog : Window
         _hwBox.Children.Add(_deviceRow);
         SetDevice("");
 
-        _size.ToolTip = "1280x720 — empty for the camera's own";
+        _size.ToolTip = "Empty for the camera's own";
         _fps.ToolTip = "Frames per second — empty for the camera's own";
-        _cameraRow = Row("Size / fps", Line(_size, _fps));
+        _size.AddHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent,
+            new TextChangedEventHandler((_, _) => FillFps()));
+        _cameraRow = Row("Size / fps", Line(_size, _fps,
+            HelpButton(() => "What the camera captures at, as it says it can. Empty is its own choice, which for a capture card may be less than it can do: pick the largest size for the sharpest picture of the screen. The list is read from the camera when it is picked.")));
         _hwBox.Children.Add(_cameraRow);
 
         _inUrl.ToolTip = "http://camera.local/snapshot.jpg — or an MJPEG stream";
@@ -603,6 +613,7 @@ public sealed class IODialog : Window
         string key = PickKey();
         if (key == _pickKey) return;
         _pickKey = key;
+        LoadFormats(false);
         _raw.SetImage(null, Previewing ? "Opening the camera…" : (HasRaw ? "" : NoRaw));
         RefreshPictures();
     }
@@ -636,6 +647,57 @@ public sealed class IODialog : Window
             _device.Items.Add(id);
         }
         _device.SelectedIndex = active;
+    }
+
+    // Reads what the picked camera captures at, once a camera, for the size
+    // and rate dropdowns.
+    private void LoadFormats(bool again)
+    {
+        if (!_loaded || !Previewing || _listingFormats) return;
+        string device = SelectedDevice();
+        if (!again && _formatsDevice == device) return;
+        _formatsDevice = device;
+        _listingFormats = true;
+        CoreBridge.IoRequest("formats", new Dictionary<string, object?> { ["device"] = device }, (reply, error) =>
+        {
+            _listingFormats = false;
+            if (_closed) return;
+            _formats.Clear();
+            if (error == null && reply is JsonElement r && r.TryGetProperty("formats", out JsonElement list) &&
+                list.ValueKind == JsonValueKind.Array)
+            {
+                foreach (JsonElement f in list.EnumerateArray())
+                {
+                    var rates = new List<int>();
+                    if (f.TryGetProperty("fps", out JsonElement fps) && fps.ValueKind == JsonValueKind.Array)
+                        foreach (JsonElement n in fps.EnumerateArray())
+                            if (n.TryGetInt32(out int v)) rates.Add(v);
+                    _formats.Add((Str(f, "size"), rates.ToArray()));
+                }
+            }
+            string text = _size.Text;
+            _size.Items.Clear();
+            foreach ((string size, _) in _formats) _size.Items.Add(size);
+            _size.Text = text;
+            FillFps();
+            // The pick moved on while this was out.
+            if (SelectedDevice() != device) LoadFormats(false);
+        });
+    }
+
+    // The rates the size picked takes — or any size takes, with none picked —
+    // fastest first.
+    private void FillFps()
+    {
+        string size = _size.Text.Trim();
+        var rates = new SortedSet<int>(Comparer<int>.Create((a, b) => b.CompareTo(a)));
+        foreach ((string s, int[] fps) in _formats)
+            if (size.Length == 0 || s == size)
+                rates.UnionWith(fps);
+        string text = _fps.Text;
+        _fps.Items.Clear();
+        foreach (int r in rates) _fps.Items.Add(r.ToString(CultureInfo.InvariantCulture));
+        _fps.Text = text;
     }
 
     // Fills the camera list the first time it is on show.

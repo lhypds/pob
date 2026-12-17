@@ -303,7 +303,7 @@ func checkStatement(raw string, line int) (macroProblem, bool) {
 			continue
 		}
 		switch {
-		case shape.isTime:
+		case shape.isTime || (shape.timesFrom > 0 && i >= shape.timesFrom):
 			// The check reads the argument as it was written, quotes and all, which
 			// is what lets it tell a time from a string that looks like one. The
 			// replay is told the same thing by the parse — see parseMacroLine.
@@ -335,6 +335,9 @@ type macroCallShape struct {
 	arity   []int // the argument counts it accepts
 	numeric bool  // every argument is a number
 	isTime  bool  // its one argument is a time — see macroTime
+	// The arguments from this one on are times rather than numbers: a drag's
+	// hold and stay, after its two coordinates. 0 is none of them.
+	timesFrom int
 }
 
 func (s macroCallShape) takes(n int) bool {
@@ -363,6 +366,9 @@ func (s macroCallShape) most() int {
 // with none, takeScreenshot with a region or with none — and the table's way of
 // putting that, both or none and all four or none, is the way it reads here.
 func (s macroCallShape) wants() string {
+	if len(s.arity) > 1 && s.arity[0] > 0 {
+		return fmt.Sprintf("%d to %d arguments", s.arity[0], s.most())
+	}
 	if len(s.arity) > 1 {
 		if s.most() == 2 {
 			return "both arguments or none at all"
@@ -382,8 +388,8 @@ func (s macroCallShape) wants() string {
 var macroVocabulary = map[string]macroCallShape{
 	"move":             {arity: []int{2}, numeric: true},
 	"moveTo":           {arity: []int{2}, numeric: true},
-	"drag":             {arity: []int{2}, numeric: true},
-	"dragTo":           {arity: []int{2}, numeric: true},
+	"drag":             {arity: []int{2, 3, 4}, numeric: true, timesFrom: 2},
+	"dragTo":           {arity: []int{2, 3, 4}, numeric: true, timesFrom: 2},
 	"scroll":           {arity: []int{2}, numeric: true},
 	"click":            {arity: []int{0, 2}, numeric: true},
 	"rightClick":       {arity: []int{0, 2}, numeric: true},

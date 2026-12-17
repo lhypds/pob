@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"pob/core/internal/bridge"
 )
 
 // The output half: the client side of the Operation API in server/command.go,
@@ -293,19 +295,23 @@ func (o *operator) release() error     { return o.post("mouse=RELEASE(0,0)") }
 func (o *operator) rightClick() error  { return o.post("mouse=RIGHT_CLICK(0,0)") }
 func (o *operator) doubleClick() error { return o.post("mouse=DOUBLE_CLICK(0,0)") }
 
-// drag presses where the cursor is, moves, and lets go — which both targets
-// play out as one drag. The board is asked first, so a refusal cannot leave
-// the button held.
-func (o *operator) drag(dx, dy float64) error {
+// drag presses where the cursor is, holds, moves, rests, and lets go — which
+// both targets play out as one drag. The board is asked first, so a refusal
+// cannot leave the button held.
+func (o *operator) drag(dx, dy float64, timing bridge.DragTiming) error {
 	if err := o.checkBoard(); err != nil {
 		return err
 	}
 	if err := o.post("mouse=PRESS(0,0)"); err != nil {
 		return err
 	}
+	timing = timing.Clamped()
+	time.Sleep(time.Duration(timing.Hold) * time.Millisecond)
 	if err := o.moveRelative(dx, dy); err != nil {
+		_ = o.post("mouse=RELEASE(0,0)")
 		return err
 	}
+	time.Sleep(time.Duration(timing.Stay) * time.Millisecond)
 	return o.post("mouse=RELEASE(0,0)")
 }
 

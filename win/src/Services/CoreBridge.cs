@@ -313,8 +313,10 @@ public static class CoreBridge
 
             case "mouse.drag":
                 if (id != null)
+                    // Hold and stay ride in the job's text, as "hold,stay" in ms.
                     MouseService.Enqueue(MouseJobType.Drag, id,
-                        MemberDouble(parameters, "dx", 0), MemberDouble(parameters, "dy", 0), null);
+                        MemberDouble(parameters, "dx", 0), MemberDouble(parameters, "dy", 0),
+                        $"{(int)MemberDouble(parameters, "hold", 50)},{(int)MemberDouble(parameters, "stay", 0)}");
                 break;
 
             case "mouse.dragPath":

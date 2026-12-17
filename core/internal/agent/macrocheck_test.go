@@ -113,7 +113,7 @@ drag(-775)
 `,
 		"line 1: move takes 2 arguments, and 1 was written",
 		"line 2: move takes 2 arguments, and 1 was written",
-		"line 3: drag takes 2 arguments, and 1 was written",
+		"line 3: drag takes 2 to 4 arguments, and 1 was written",
 	)
 }
 
@@ -512,4 +512,19 @@ if (nonsense) {
 			t.Errorf("problem %d = %q, want it against line %d", i, got[i], line)
 		}
 	}
+}
+
+// A drag's hold and stay come after its coordinates, and are times: the
+// press held before setting off and the rest over the drop. Either may be left
+// off, and a number where a time goes is caught, since 200 could as well be
+// seconds as milliseconds.
+func TestCheckReadsADragsHoldAndStay(t *testing.T) {
+	wantProblems(t, `drag(-775, -615, 300ms)
+dragTo(640, 400, 0.5s, 200ms)
+drag(10, 10, 200, 150)
+dragTo(1, 2, 3ms, 4ms, 5ms)
+`,
+		`line 3: drag was written with "200", which is not `+macroTimeWants,
+		"line 4: dragTo takes 2 to 4 arguments, and 5 were written",
+	)
 }

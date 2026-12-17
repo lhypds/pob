@@ -122,9 +122,33 @@ final class IOFrameNSView: NSView {
     }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
-        if newWindow == nil { endTouch() }
+        if newWindow == nil {
+            endTouch()
+            if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+            keyMonitor = nil
+        }
         super.viewWillMove(toWindow: newWindow)
     }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard window != nil, keyMonitor == nil else { return }
+        // Fullscreen and a hidden menu leave the window borderless, and a
+        // borderless window never becomes key: its keys reach the app with no
+        // window to go to, and would never get here. Taken on their way in
+        // instead — only then, and only while no other window (the IO dialog,
+        // a menu's) has the keys.
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
+            guard let self, let window = self.window, !window.styleMask.contains(.titled),
+                  NSApp.keyWindow == nil || NSApp.keyWindow === window,
+                  event.window == nil || event.window === window
+            else { return event }
+            self.keyDown(with: event)
+            return nil
+        }
+    }
+
+    private var keyMonitor: Any?
 
     func setFrame(_ image: CGImage?, sourceSize: CGSize) {
         self.image = image
@@ -192,6 +216,9 @@ final class IOFrameNSView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
+        // A borderless window's click does not bring the app forward on its
+        // own, and the keys that follow go to the app in front.
+        if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true) }
         if touchpad {
             travelled = .zero
             moveRest = .zero

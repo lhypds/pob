@@ -503,6 +503,20 @@ func (m *Manager) Devices() ([]Device, error) {
 	return listDevices(ffmpeg)
 }
 
+// Formats lists what the camera captures at — its sizes, and the rates at
+// each — for the dialog to offer. An empty Device is the first camera.
+func (m *Manager) Formats(device string) ([]Format, error) {
+	ffmpeg := ""
+	if m.FFmpeg != nil {
+		p, err := m.FFmpeg()
+		if err != nil {
+			return nil, err
+		}
+		ffmpeg = p
+	}
+	return listFormats(ffmpeg, HardwareInput{Device: device}), nil
+}
+
 // Probe asks an address whether a Pob answers there, and with which instance.
 func (m *Manager) Probe(target string) (map[string]any, error) {
 	target = strings.TrimSpace(target)
@@ -598,12 +612,12 @@ func (m *Manager) DoubleClick() (bridge.Point, error) {
 	return m.pos(op, op.doubleClick())
 }
 
-func (m *Manager) Drag(dx, dy float64) (bridge.Point, error) {
+func (m *Manager) Drag(dx, dy float64, timing bridge.DragTiming) (bridge.Point, error) {
 	op, err := m.needOp()
 	if err != nil {
 		return bridge.Point{}, err
 	}
-	return m.pos(op, op.drag(dx, dy))
+	return m.pos(op, op.drag(dx, dy, timing))
 }
 
 func (m *Manager) DragPath(path string) (bridge.Point, error) {

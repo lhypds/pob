@@ -219,7 +219,10 @@ Commands:
   click [x y]        Click there, or where the cursor is. rightclick and
                      doubleclick are the same command for the other two
   move x y           Move the cursor there
-  drag x1 y1 x2 y2   Press at the first point and release at the second
+  drag x1 y1 x2 y2 [hold [stay]]
+                     Press at the first point and release at the second,
+                     waiting hold ms before moving and stay ms before letting
+                     go (default 200 and 0)
   scroll dx dy [x y] Scroll that far — dy > 0 is down — there, or under the cursor
   type <text>        Type text at the keyboard focus
   key <key>…         Press keys in turn: return, escape, cmd+v, ctrl+shift+t

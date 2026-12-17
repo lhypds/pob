@@ -38,7 +38,7 @@ type IO interface {
 	Click() (Point, error)
 	RightClick() (Point, error)
 	DoubleClick() (Point, error)
-	Drag(dx, dy float64) (Point, error)
+	Drag(dx, dy float64, timing DragTiming) (Point, error)
 	DragPath(path string) (Point, error)
 	Scroll(dx, dy int) (Point, error)
 	TypeText(text string) error
@@ -270,12 +270,55 @@ func (b *Bridge) DoubleClick() (Point, error) {
 	return pointFrom(result), err
 }
 
-// Drag drags from the current cursor position by (dx, dy); returns the end position.
-func (b *Bridge) Drag(dx, dy float64) (Point, error) {
+// DragTiming is how long a drag waits, in milliseconds: Hold with the button
+// down on the thing picked up before setting off, Stay over the drop target
+// before letting go. Between the two the drag moves as it always has.
+//
+// Hold is what an app tells a drag from a click by. One whose own code takes
+// the drag over — Chrome's tab strip, which is its titlebar, and every
+// drag-and-drop in a web page, which goes to the page and back before the
+// system's drag starts — has to see the button still down when that round
+// trip is done; pressed and moved off at once, it misses the drag. Stay is
+// none unless asked for: a drop target that only opens once something has
+// been held over it wants one.
+type DragTiming struct {
+	Hold int
+	Stay int
+}
+
+// The waits a drag gets when nobody says otherwise, and the most either may be.
+const (
+	DefaultDragHold = 200
+	DefaultDragStay = 0
+	MaxDragWait     = 10000
+)
+
+// DefaultDragTiming is the hold and stay a drag gets when none are given.
+func DefaultDragTiming() DragTiming {
+	return DragTiming{Hold: DefaultDragHold, Stay: DefaultDragStay}
+}
+
+// IsDefault says whether a drag waits as long as one given no times does.
+func (t DragTiming) IsDefault() bool { return t == DefaultDragTiming() }
+
+// Clamped is the timing held to what a shell will play: nothing negative,
+// and nothing past MaxDragWait — a button held down for a minute is a stuck
+// button.
+func (t DragTiming) Clamped() DragTiming {
+	clamp := func(ms int) int { return max(0, min(ms, MaxDragWait)) }
+	return DragTiming{Hold: clamp(t.Hold), Stay: clamp(t.Stay)}
+}
+
+// Drag drags from the current cursor position by (dx, dy), waiting as timing
+// says; returns the end position.
+func (b *Bridge) Drag(dx, dy float64, timing DragTiming) (Point, error) {
+	timing = timing.Clamped()
 	if io := b.remote(); io != nil {
-		return io.Drag(dx, dy)
+		return io.Drag(dx, dy, timing)
 	}
-	result, err := b.ipc.Call("mouse.drag", map[string]any{"dx": dx, "dy": dy})
+	result, err := b.ipc.Call("mouse.drag", map[string]any{
+		"dx": dx, "dy": dy, "hold": timing.Hold, "stay": timing.Stay,
+	})
 	return pointFrom(result), err
 }
 
@@ -291,14 +334,14 @@ func (b *Bridge) DragPath(path string) (Point, error) {
 	return pointFrom(result), err
 }
 
-// DragTo drags from the current cursor position to an absolute position;
-// returns the end position.
-func (b *Bridge) DragTo(x, y float64) (Point, error) {
+// DragTo drags from the current cursor position to an absolute position,
+// waiting as timing says; returns the end position.
+func (b *Bridge) DragTo(x, y float64, timing DragTiming) (Point, error) {
 	cur, err := b.CursorPosition()
 	if err != nil {
 		return Point{}, err
 	}
-	return b.Drag(x-float64(cur.X), y-float64(cur.Y))
+	return b.Drag(x-float64(cur.X), y-float64(cur.Y), timing)
 }
 
 func (b *Bridge) Scroll(dx, dy int) (Point, error) {

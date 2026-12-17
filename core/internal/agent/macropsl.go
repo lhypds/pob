@@ -1030,6 +1030,23 @@ func (r *Runner) runMacroAction(ctx context.Context, run *macroRun, name string,
 		v, err := strconv.ParseFloat(args[i], 64)
 		return v, err == nil
 	}
+	// dragTiming reads a drag's hold and stay — its third and fourth
+	// arguments, times both — leaving either one not written at its default.
+	dragTiming := func() (bridge.DragTiming, bool) {
+		timing := bridge.DefaultDragTiming()
+		for i, into := range []*int{&timing.Hold, &timing.Stay} {
+			if 2+i >= len(args) {
+				break
+			}
+			d, ok := macroTime(args[2+i])
+			if !ok || d > bridge.MaxDragWait*time.Millisecond {
+				applog.Logf("[%s] Macro %s was written with %q, which is not a time from 0ms to %dms — skipping", sessionID, name, truncate(args[2+i], 40), bridge.MaxDragWait)
+				return timing, false
+			}
+			*into = int(d / time.Millisecond)
+		}
+		return timing, true
+	}
 
 	switch name {
 	case "move":
@@ -1127,8 +1144,12 @@ func (r *Runner) runMacroAction(ctx context.Context, run *macroRun, name string,
 		if !okX || !okY {
 			return false
 		}
-		if pos, err := r.br.Drag(dx, dy); err == nil {
-			applog.Logf("[%s] Macro drag(%d, %d) -> (%d, %d)", sessionID, int(dx), int(dy), pos.X, pos.Y)
+		timing, ok := dragTiming()
+		if !ok {
+			return false
+		}
+		if pos, err := r.br.Drag(dx, dy, timing); err == nil {
+			applog.Logf("[%s] Macro drag(%d, %d, %dms, %dms) -> (%d, %d)", sessionID, int(dx), int(dy), timing.Hold, timing.Stay, pos.X, pos.Y)
 		} else {
 			applog.Logf("[%s] Macro drag(%d, %d) failed: %v", sessionID, int(dx), int(dy), err)
 			ran = false
@@ -1140,11 +1161,15 @@ func (r *Runner) runMacroAction(ctx context.Context, run *macroRun, name string,
 		if !okX || !okY {
 			return false
 		}
+		timing, ok := dragTiming()
+		if !ok {
+			return false
+		}
 		// Where the drop goes, not how far it is from the grab. The button goes
 		// down where the cursor already is, so a dragTo is still written under
 		// whatever put the cursor on the thing being dragged.
-		if pos, err := r.br.DragTo(x, y); err == nil {
-			applog.Logf("[%s] Macro dragTo(%d, %d) -> (%d, %d)", sessionID, int(x), int(y), pos.X, pos.Y)
+		if pos, err := r.br.DragTo(x, y, timing); err == nil {
+			applog.Logf("[%s] Macro dragTo(%d, %d, %dms, %dms) -> (%d, %d)", sessionID, int(x), int(y), timing.Hold, timing.Stay, pos.X, pos.Y)
 		} else {
 			applog.Logf("[%s] Macro dragTo(%d, %d) failed: %v", sessionID, int(x), int(y), err)
 			ran = false

@@ -805,7 +805,8 @@ struct InstanceContentView: View {
     private func updateClickThrough() {
         // Never over a remote frame: the window is a picture to click on then,
         // and there is nothing of the remote's behind it to pass a click to.
-        instance.setClickThrough(isClickThrough && !bridge.isExecuting && !isTargeting && !isCropping && !isRemote)
+        instance.setClickThrough(isClickThrough && !bridge.isExecuting && !isTargeting && !isCropping && !isRemote,
+                                 remote: isRemote)
     }
 }
 

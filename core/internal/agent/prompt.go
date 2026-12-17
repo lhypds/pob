@@ -40,6 +40,11 @@ The whole vocabulary:
   moveTo(x, y)         put the cursor at that position in the image
   drag(dx, dy)         drag from the cursor by that offset, ending there
   dragTo(x, y)         drag from the cursor to that position, ending there
+  drag(dx, dy, hold, stay) / dragTo(x, y, hold, stay)
+                       the same, with the press held for hold before moving
+                       (200ms when left off; longer for a browser's tab strip
+                       or a web page's drag-and-drop) and resting stay over
+                       the drop before letting go (none when left off)
   scroll(dx, dy)       scroll at the cursor: dy > 0 down, dy < 0 up, dx > 0 right
   click()              left-click at the cursor
   click(x, y)          left-click at that position in the image

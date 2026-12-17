@@ -590,6 +590,9 @@ final class CoreBridge: ObservableObject {
     private func handleDrag(id: Any, params: [String: Any]) {
         let dx = CGFloat(params["dx"] as? Double ?? 0)
         let dy = CGFloat(params["dy"] as? Double ?? 0)
+        // Milliseconds; a core from before they were sent gets the old 50 ms press.
+        let hold = Int(params["hold"] as? Double ?? 50)
+        let stay = Int(params["stay"] as? Double ?? 0)
         let startPos = self.mouse.virtualCursorPosition
         let endPos = CGPoint(x: startPos.x + dx, y: startPos.y + dy)
         Task {
@@ -599,7 +602,7 @@ final class CoreBridge: ObservableObject {
             }
             let from = ctx.toCGEventPoint(pixelX: startPos.x, pixelY: startPos.y)
             let to = ctx.toCGEventPoint(pixelX: endPos.x, pixelY: endPos.y)
-            await self.mouse.performDrag(from: from, to: to) { t in
+            await self.mouse.performDrag(from: from, to: to, hold: hold, stay: stay) { t in
                 self.mouse.moveCursor(to: CGPoint(
                     x: startPos.x + (endPos.x - startPos.x) * t,
                     y: startPos.y + (endPos.y - startPos.y) * t
