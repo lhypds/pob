@@ -151,15 +151,13 @@ struct IOSettingsView: View {
                     .frame(width: 80)
                 Spacer()
             }
-            hint("The resolution of the screen the camera is looking at. The straightened frame is rendered at exactly this size, so a pixel in the frame is a pixel on that screen and a move of one is one.")
+            hint("Required: the resolution of the screen the camera is looking at. The straightened frame is rendered at exactly this size, so a pixel in the frame is a pixel on that screen, and the board puts the pointer in those pixels — its SCREEN_WIDTH and SCREEN_HEIGHT must be the same.")
             row("Output") {
-                TextField("http://192.168.1.50 — the pico-hid board's address", text: $model.outputURL)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.system(size: 12, design: .monospaced))
+                BoardField(placeholder: "http://192.168.1.50 — the pico-hid board's address",
+                           boards: model.boards, url: $model.outputURL)
                 Button(model.scanning ? "Scanning…" : "Scan") { model.scan() }
                     .disabled(model.scanning)
                     .help("Look for pico-hid boards on the local network")
-                    .popover(isPresented: $model.choosingBoard, arrowEdge: .bottom) { boardList }
             }
             row("cmd is") {
                 Picker("", selection: $model.cmdKey) {
@@ -167,26 +165,9 @@ struct IOSettingsView: View {
                     Text("CTRL — for Windows or Linux").tag("ctrl")
                 }
                 .labelsHidden()
-                Text("scale").foregroundColor(.secondary)
-                TextField("1", text: $model.mouseScale)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 60)
-                    .help("Mouse scale: multiplies every move")
             }
-            hint("The board is a USB mouse and keyboard to the machine it is plugged into. Turn pointer acceleration off there, so one HID unit is one pixel; the scale multiplies every move for when it is not.")
+            hint("The board is a USB mouse and keyboard to the machine it is plugged into, and puts the pointer at the point it is sent. It needs MOUSE_ABSOLUTE=1, and the Screen above as SCREEN_WIDTH and SCREEN_HEIGHT, in its settings.toml.")
         }
-    }
-
-    /// The boards a scan found, when there is more than one to choose from.
-    private var boardList: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(model.boards, id: \.url) { board in
-                Button(board.label) { model.pick(board) }
-                    .buttonStyle(.link)
-                    .font(.system(size: 12, design: .monospaced))
-            }
-        }
-        .padding(12)
     }
 
     // MARK: - Calibration
@@ -280,6 +261,67 @@ struct IOSettingsView: View {
             .font(.system(size: 11))
             .foregroundColor(.secondary)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The board's address: typed, or picked from the boards a scan found. A
+/// combo box, which SwiftUI has none of. Its rows name the board; what picking
+/// one puts in the field is the address alone.
+private struct BoardField: NSViewRepresentable {
+    let placeholder: String
+    let boards: [IOSettingsModel.Board]
+    @Binding var url: String
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> NSComboBox {
+        let box = NSComboBox()
+        box.placeholderString = placeholder
+        box.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        box.completes = false
+        box.delegate = context.coordinator
+        box.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        box.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return box
+    }
+
+    func updateNSView(_ box: NSComboBox, context: Context) {
+        context.coordinator.field = self
+        if context.coordinator.listed != boards {
+            context.coordinator.listed = boards
+            box.removeAllItems()
+            box.addItems(withObjectValues: boards.map(\.label))
+            box.numberOfVisibleItems = min(8, max(1, boards.count))
+        }
+        if !context.coordinator.picking, box.stringValue != url { box.stringValue = url }
+    }
+
+    final class Coordinator: NSObject, NSComboBoxDelegate {
+        var field: BoardField
+        var listed: [IOSettingsModel.Board] = []
+        var picking = false
+
+        init(_ field: BoardField) { self.field = field }
+
+        func controlTextDidChange(_ notification: Notification) {
+            guard let box = notification.object as? NSComboBox else { return }
+            field.url = box.stringValue
+        }
+
+        func comboBoxSelectionDidChange(_ notification: Notification) {
+            guard let box = notification.object as? NSComboBox,
+                  listed.indices.contains(box.indexOfSelectedItem) else { return }
+            let url = listed[box.indexOfSelectedItem].url
+            picking = true
+            // The box writes the row's own text into the field after this
+            // returns. Deselected, so the same row can be picked again.
+            DispatchQueue.main.async {
+                self.picking = false
+                if box.indexOfSelectedItem >= 0 { box.deselectItem(at: box.indexOfSelectedItem) }
+                box.stringValue = url
+                self.field.url = url
+            }
+        }
     }
 }
 
@@ -377,7 +419,7 @@ final class IOSettingsModel: ObservableObject {
     struct DeviceChoice { let id: String; let label: String }
 
     /// A pico-hid board a scan found. Older firmware does not give its id.
-    struct Board {
+    struct Board: Equatable {
         let url: String
         let id: String
         var label: String { id.isEmpty ? url : "\(id) — \(url)" }
@@ -390,11 +432,11 @@ final class IOSettingsModel: ObservableObject {
     @Published var size = ""
     @Published var fps = ""
     @Published var inputURL = ""
-    @Published var screenWidth = "1920"
-    @Published var screenHeight = "1080"
+    // No size is guessed: it has to be the target's own, and match the board.
+    @Published var screenWidth = ""
+    @Published var screenHeight = ""
     @Published var outputURL = ""
     @Published var cmdKey = "gui"
-    @Published var mouseScale = "1"
     @Published var k1 = 0.0
     @Published var k2 = 0.0
     @Published var corners = IOSettingsModel.defaultCorners
@@ -409,7 +451,6 @@ final class IOSettingsModel: ObservableObject {
     @Published var listing = false
     @Published var scanning = false
     @Published var boards: [Board] = []
-    @Published var choosingBoard = false
     @Published var detecting = false
     @Published var note = ""
     @Published var noteIsError = false
@@ -517,8 +558,9 @@ final class IOSettingsModel: ObservableObject {
         fps = rate > 0 ? String(Int(rate)) : ""
         inputURL = input["url"] as? String ?? ""
         let screen = input["screen"] as? [Any] ?? []
-        screenWidth = screen.count == 2 ? String(Int(Self.number(screen[0]))) : "1920"
-        screenHeight = screen.count == 2 ? String(Int(Self.number(screen[1]))) : "1080"
+        let sized = screen.count == 2 && Self.number(screen[0]) > 0 && Self.number(screen[1]) > 0
+        screenWidth = sized ? String(Int(Self.number(screen[0]))) : ""
+        screenHeight = sized ? String(Int(Self.number(screen[1]))) : ""
         k1 = Self.number(input["k1"])
         k2 = Self.number(input["k2"])
         let points = (input["corners"] as? [[String: Any]] ?? []).map {
@@ -527,8 +569,6 @@ final class IOSettingsModel: ObservableObject {
         corners = points.count == 4 ? points : Self.defaultCorners
         outputURL = output["url"] as? String ?? ""
         cmdKey = output["cmd_key"] as? String ?? "gui"
-        let scale = Self.number(output["mouse_scale"])
-        mouseScale = Self.trimmed(scale > 0 ? scale : 1)
     }
 
     private func read() -> [String: Any] {
@@ -552,7 +592,7 @@ final class IOSettingsModel: ObservableObject {
         input["k2"] = k2
         output["url"] = outputURL.trimmingCharacters(in: .whitespaces)
         output["cmd_key"] = cmdKey
-        output["mouse_scale"] = Double(mouseScale.trimmingCharacters(in: .whitespaces)) ?? 1
+        output["mouse_scale"] = nil // gone: the board positions absolutely
         hardware["input"] = input
         hardware["output"] = output
         cfg["hardware"] = hardware
@@ -561,10 +601,6 @@ final class IOSettingsModel: ObservableObject {
 
     private static func number(_ value: Any?) -> Double {
         (value as? NSNumber)?.doubleValue ?? 0
-    }
-
-    private static func trimmed(_ value: Double) -> String {
-        value == value.rounded() ? String(Int(value)) : String(value)
     }
 
     // MARK: - Apply and state
@@ -677,7 +713,7 @@ final class IOSettingsModel: ObservableObject {
     // MARK: - The board
 
     /// Looks for pico-hid boards on the local network. One is put straight
-    /// into the field; of several, the user picks.
+    /// into the field; several wait in its dropdown.
     func scan() {
         guard let bridge, !scanning else { return }
         scanning = true
@@ -693,21 +729,16 @@ final class IOSettingsModel: ObservableObject {
                 if self.boards.isEmpty {
                     self.say("No pico-hid board was found — check it is powered and on this network.", bad: true)
                 } else if self.boards.count == 1 {
-                    self.pick(self.boards[0])
+                    let board = self.boards[0]
+                    self.outputURL = board.url
+                    self.say("Found \(board.id.isEmpty ? "a pico-hid board" : board.id) at \(board.url) — Apply to use it.")
                 } else {
-                    self.say("Found \(self.boards.count) boards — pick one.")
-                    self.choosingBoard = true
+                    self.say("Found \(self.boards.count) boards — pick one from the Output list.")
                 }
             case let .failure(error):
                 self.say("Cannot scan the network: \(error.message)", bad: true)
             }
         }
-    }
-
-    func pick(_ board: Board) {
-        choosingBoard = false
-        outputURL = board.url
-        say("Found \(board.id.isEmpty ? "a pico-hid board" : board.id) at \(board.url) — Apply to use it.")
     }
 
     // MARK: - Calibration

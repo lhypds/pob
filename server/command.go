@@ -185,10 +185,10 @@ func (c *controller) mouse(argument string) {
 		c.trackHeld()
 
 	case "MOVE_TO":
-		// Absolute, in screenshot pixels. The board has no such action and its
-		// clients never send one — it is here for the view page, where a click
-		// on the picture knows exactly where it landed and nothing about where
-		// the cursor was. Everything below still works off the cursor's
+		// Absolute, in screenshot pixels — the view page's, where a click on the
+		// picture knows exactly where it landed and nothing about where the
+		// cursor was. A pico-hid board set up for it takes the same action, in
+		// its screen's pixels. Everything below still works off the cursor's
 		// position, so a MOVE_TO before a CLICK or a PRESS is all it takes.
 		c.fail("move", c.target.MoveCursorTo(float64(x), float64(y)))
 		c.trackHeld()

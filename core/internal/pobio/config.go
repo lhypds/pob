@@ -86,7 +86,8 @@ type HardwareInput struct {
 	K2 float64 `json:"k2"`
 	// Screen is the resolution the straightened picture is rendered at — the
 	// target machine's own, so a pixel in the frame is a pixel on its screen and
-	// a relative mouse move of one is one.
+	// a MOVE_TO is in its pixels. It has to be given: there is no guessing it,
+	// and the board must be set to the same size.
 	Screen [2]int `json:"screen"`
 }
 
@@ -99,10 +100,6 @@ type HardwareOutput struct {
 	// the board (the key beside the space bar), "ctrl" for Windows or Linux.
 	// The board does not know what it is plugged into, and neither does Pob.
 	CmdKey string `json:"cmd_key"`
-	// MouseScale multiplies every relative move: a target with pointer
-	// acceleration, or a HID unit that is not one of its pixels, moves further
-	// or shorter than asked, and this is the knob that squares it.
-	MouseScale float64 `json:"mouse_scale"`
 }
 
 // Defaults is what an instance has before anything is set: local, with the
@@ -115,9 +112,8 @@ func Defaults() Config {
 			Input: HardwareInput{
 				Kind:    InputWebcam,
 				Corners: [4]Point{{0.1, 0.1}, {0.9, 0.1}, {0.9, 0.9}, {0.1, 0.9}},
-				Screen:  [2]int{1920, 1080},
 			},
-			Output: HardwareOutput{CmdKey: "gui", MouseScale: 1},
+			Output: HardwareOutput{CmdKey: "gui"},
 		},
 	}
 }
@@ -170,8 +166,8 @@ func (c *Config) normalize() {
 	in.Device = strings.TrimSpace(in.Device)
 	in.Size = strings.TrimSpace(in.Size)
 	in.URL = strings.TrimSpace(in.URL)
-	if in.Screen[0] <= 0 || in.Screen[1] <= 0 {
-		in.Screen = def.Hardware.Input.Screen
+	if in.Screen[0] < 0 || in.Screen[1] < 0 {
+		in.Screen = [2]int{}
 	}
 	// Corners all at zero is a file that never had them; the default frame is a
 	// better start than a quad with no area.
@@ -184,9 +180,6 @@ func (c *Config) normalize() {
 	out.CmdKey = strings.ToLower(strings.TrimSpace(out.CmdKey))
 	if out.CmdKey == "" {
 		out.CmdKey = "gui"
-	}
-	if out.MouseScale <= 0 {
-		out.MouseScale = 1
 	}
 }
 
@@ -216,6 +209,9 @@ func (c Config) Validate() error {
 		default:
 			return fmt.Errorf("unknown input kind %q: webcam or url", in.Kind)
 		}
+		if in.Screen[0] == 0 || in.Screen[1] == 0 {
+			return errors.New("the screen size is empty — the resolution of the machine being driven, 1920 × 1080 say, which the board's SCREEN_WIDTH and SCREEN_HEIGHT must match")
+		}
 		if in.Screen[0] < 16 || in.Screen[1] < 16 || in.Screen[0] > 8192 || in.Screen[1] > 8192 {
 			return fmt.Errorf("the screen size %dx%d is not one a screen has", in.Screen[0], in.Screen[1])
 		}
@@ -238,8 +234,12 @@ func (c Config) Validate() error {
 	}
 }
 
-// controlPath is where a Pob and a board both take commands.
-const controlPath = "/api/control"
+// controlPath is where a Pob and a board both take commands, and statusPath
+// where they say what they are.
+const (
+	controlPath = "/api/control"
+	statusPath  = "/api/status"
+)
 
 // serverBase reduces whatever address of a Pob or a board was typed or pasted
 // to the server's root — "http://192.168.1.41:8033" — which is what its API paths are

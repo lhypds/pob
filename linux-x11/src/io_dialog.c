@@ -28,7 +28,7 @@ typedef struct {
     GtkWidget *camera_row, *size, *fps;
     GtkWidget *url_row, *in_url;
     GtkWidget *screen_w, *screen_h;
-    GtkWidget *out_url, *scan_btn, *cmd_combo, *mouse_scale;
+    GtkWidget *out_combo, *out_url, *scan_btn, *cmd_combo;
 
     GtkWidget *cal_status;
     GtkWidget *raw_area, *out_area, *out_caption;
@@ -300,14 +300,20 @@ static void fill(JsonObject *cfg) {
         gtk_entry_set_text(GTK_ENTRY(D->fps), "");
     gtk_entry_set_text(GTK_ENTRY(D->in_url), str_member(in, "url", ""));
 
-    double sw = 1920, sh = 1080;
+    // No size is guessed: it has to be the target's own, and match the board.
+    double sw = 0, sh = 0;
     JsonArray *screen = arr_member(in, "screen");
     if (screen && json_array_get_length(screen) == 2) {
         sw = json_array_get_double_element(screen, 0);
         sh = json_array_get_double_element(screen, 1);
     }
-    set_entry_number(D->screen_w, sw);
-    set_entry_number(D->screen_h, sh);
+    if (sw > 0 && sh > 0) {
+        set_entry_number(D->screen_w, sw);
+        set_entry_number(D->screen_h, sh);
+    } else {
+        gtk_entry_set_text(GTK_ENTRY(D->screen_w), "");
+        gtk_entry_set_text(GTK_ENTRY(D->screen_h), "");
+    }
 
     gtk_range_set_value(GTK_RANGE(D->k1), num_member(in, "k1", 0));
     gtk_range_set_value(GTK_RANGE(D->k2), num_member(in, "k2", 0));
@@ -326,8 +332,6 @@ static void fill(JsonObject *cfg) {
     gtk_entry_set_text(GTK_ENTRY(D->out_url), str_member(out, "url", ""));
     gtk_combo_box_set_active(GTK_COMBO_BOX(D->cmd_combo),
                              g_str_equal(str_member(out, "cmd_key", "gui"), "ctrl") ? 1 : 0);
-    double scale = num_member(out, "mouse_scale", 1);
-    set_entry_number(D->mouse_scale, scale > 0 ? scale : 1);
 
     update_visibility();
     gtk_widget_queue_draw(D->raw_area);
@@ -385,10 +389,6 @@ static JsonObject *read_form(void) {
     g_free(text);
     int cmd = gtk_combo_box_get_active(GTK_COMBO_BOX(D->cmd_combo));
     json_object_set_string_member(out, "cmd_key", CMD_KEYS[cmd == 1 ? 1 : 0]);
-    text = entry_text(D->mouse_scale);
-    double scale = g_ascii_strtod(text, NULL);
-    g_free(text);
-    json_object_set_double_member(out, "mouse_scale", scale > 0 ? scale : 1);
     return cfg;
 }
 
@@ -730,19 +730,14 @@ static void on_probe_clicked(GtkButton *b, gpointer d) {
 
 // ── the board ───────────────────────────────────────────────────────────────
 
-static void pick_board(const char *url, const char *id) {
-    gtk_entry_set_text(GTK_ENTRY(D->out_url), url);
-    gchar *msg = g_strdup_printf("Found %s at %s — Apply to use it.", *id ? id : "a pico-hid board", url);
-    say(msg, FALSE);
-    g_free(msg);
+// The dropdown's rows name the board; what picking one puts in the field is
+// the address alone, which is the row's id.
+static gchar *on_board_text(GtkComboBox *combo, const gchar *path, gpointer data) {
+    (void)path; (void)data;
+    return g_strdup(gtk_combo_box_get_active_id(combo));
 }
 
-static void on_board_chosen(GtkMenuItem *item, gpointer data) {
-    if (!alive(data)) return;
-    pick_board(g_object_get_data(G_OBJECT(item), "url"), g_object_get_data(G_OBJECT(item), "id"));
-}
-
-// One board is put straight into the field; of several, the user picks.
+// One board is put straight into the field; several wait in its dropdown.
 static void on_scan(JsonObject *reply, const char *error, gpointer data) {
     if (!alive(data)) return;
     gtk_widget_set_sensitive(D->scan_btn, TRUE);
@@ -755,36 +750,32 @@ static void on_scan(JsonObject *reply, const char *error, gpointer data) {
     }
     JsonArray *boards = arr_member(reply, "boards");
     guint count = boards ? json_array_get_length(boards) : 0;
+    gtk_combo_box_text_remove_all(GTK_COMBO_BOX_TEXT(D->out_combo));
+    for (guint i = 0; i < count; i++) {
+        JsonObject *board = json_array_get_object_element(boards, i);
+        const char *url = str_member(board, "url", "");
+        const char *id = str_member(board, "id", "");
+        gchar *label = *id ? g_strdup_printf("%s — %s", id, url) : g_strdup(url);
+        gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(D->out_combo), url, label);
+        g_free(label);
+    }
     if (count == 0) {
         say("No pico-hid board was found — check it is powered and on this network.", TRUE);
         return;
     }
     if (count == 1) {
         JsonObject *board = json_array_get_object_element(boards, 0);
-        pick_board(str_member(board, "url", ""), str_member(board, "id", ""));
-        return;
-    }
-    gchar *msg = g_strdup_printf("Found %u boards — pick one.", count);
-    say(msg, FALSE);
-    g_free(msg);
-    // Attached to the button, so it goes when the dialog does.
-    GtkWidget *menu = gtk_menu_new();
-    gtk_menu_attach_to_widget(GTK_MENU(menu), D->scan_btn, NULL);
-    g_signal_connect(menu, "selection-done", G_CALLBACK(gtk_widget_destroy), NULL);
-    for (guint i = 0; i < count; i++) {
-        JsonObject *board = json_array_get_object_element(boards, i);
         const char *url = str_member(board, "url", "");
         const char *id = str_member(board, "id", "");
-        gchar *label = *id ? g_strdup_printf("%s — %s", id, url) : g_strdup(url);
-        GtkWidget *item = gtk_menu_item_new_with_label(label);
-        g_free(label);
-        g_object_set_data_full(G_OBJECT(item), "url", g_strdup(url), g_free);
-        g_object_set_data_full(G_OBJECT(item), "id", g_strdup(id), g_free);
-        g_signal_connect(item, "activate", G_CALLBACK(on_board_chosen), data);
-        gtk_menu_shell_append(GTK_MENU_SHELL(menu), item);
+        gtk_entry_set_text(GTK_ENTRY(D->out_url), url);
+        gchar *msg = g_strdup_printf("Found %s at %s — Apply to use it.", *id ? id : "a pico-hid board", url);
+        say(msg, FALSE);
+        g_free(msg);
+        return;
     }
-    gtk_widget_show_all(menu);
-    gtk_menu_popup_at_widget(GTK_MENU(menu), D->scan_btn, GDK_GRAVITY_SOUTH_EAST, GDK_GRAVITY_NORTH_EAST, NULL);
+    gchar *msg = g_strdup_printf("Found %u boards — pick one from the Output list.", count);
+    say(msg, FALSE);
+    g_free(msg);
 }
 
 static void on_scan_clicked(GtkButton *b, gpointer d) {
@@ -1122,11 +1113,15 @@ void io_dialog_show(void) {
     gtk_box_pack_start(GTK_BOX(r), gtk_label_new("×"), FALSE, FALSE, 0);
     D->screen_h = entry(r, "1080", 8, FALSE);
     gtk_box_pack_start(GTK_BOX(D->hw_box),
-                       hint_label("The resolution of the screen the camera is looking at. The straightened frame is rendered at exactly this size, so a pixel in the frame is a pixel on that screen and a move of one is one."),
+                       hint_label("Required: the resolution of the screen the camera is looking at. The straightened frame is rendered at exactly this size, so a pixel in the frame is a pixel on that screen, and the board puts the pointer in those pixels — its SCREEN_WIDTH and SCREEN_HEIGHT must be the same."),
                        FALSE, FALSE, 0);
 
     r = row(D->hw_box, "Output");
-    D->out_url = entry(r, "http://192.168.1.50 — the pico-hid board's address", 0, TRUE);
+    D->out_combo = gtk_combo_box_text_new_with_entry();
+    g_signal_connect(D->out_combo, "format-entry-text", G_CALLBACK(on_board_text), NULL);
+    gtk_box_pack_start(GTK_BOX(r), D->out_combo, TRUE, TRUE, 0);
+    D->out_url = gtk_bin_get_child(GTK_BIN(D->out_combo));
+    gtk_entry_set_placeholder_text(GTK_ENTRY(D->out_url), "http://192.168.1.50 — the pico-hid board's address");
     D->scan_btn = gtk_button_new_with_label("Scan");
     gtk_widget_set_tooltip_text(D->scan_btn, "Look for pico-hid boards on the local network");
     g_signal_connect(D->scan_btn, "clicked", G_CALLBACK(on_scan_clicked), NULL);
@@ -1138,11 +1133,8 @@ void io_dialog_show(void) {
     gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(D->cmd_combo), "CTRL — for Windows or Linux");
     gtk_combo_box_set_active(GTK_COMBO_BOX(D->cmd_combo), 0);
     gtk_box_pack_start(GTK_BOX(r), D->cmd_combo, TRUE, TRUE, 0);
-    gtk_box_pack_start(GTK_BOX(r), gtk_label_new("scale"), FALSE, FALSE, 0);
-    D->mouse_scale = entry(r, "1", 6, FALSE);
-    gtk_widget_set_tooltip_text(D->mouse_scale, "Mouse scale: multiplies every move");
     gtk_box_pack_start(GTK_BOX(D->hw_box),
-                       hint_label("The board is a USB mouse and keyboard to the machine it is plugged into. Turn pointer acceleration off there, so one HID unit is one pixel; the scale multiplies every move for when it is not."),
+                       hint_label("The board is a USB mouse and keyboard to the machine it is plugged into, and puts the pointer at the point it is sent. It needs MOUSE_ABSOLUTE=1, and the Screen above as SCREEN_WIDTH and SCREEN_HEIGHT, in its settings.toml."),
                        FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(content), D->hw_box, FALSE, FALSE, 0);
 

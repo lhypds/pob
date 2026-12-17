@@ -108,11 +108,11 @@ client of the board needs only its address changed. One command per request body
 | `drag` | `drag=x,y,t;x,y,t;…` | A whole drag, replayed as it was made. Each point is absolute, in screenshot pixels, with the milliseconds since the press |
 | `consumer` | `consumer=<usage>` | Media and brightness keys. Accepted and ignored — the shells post plain key events and have nowhere to put a consumer-control usage |
 
-`MOVE` is a delta, the way the board sends one. **`MOVE_TO` is absolute**, in
+`MOVE` is a delta, the way a mouse sends one. **`MOVE_TO` is absolute**, in
 screenshot pixels — the same coordinates the [MCP tools](08_MCP.md) use, and
 the ones a click on the [view page](12_Web%20UI.md) reads straight off the
-picture. It is the one action the board does not have, so nothing that speaks
-its protocol will ever send it.
+picture. A pico-hid board takes it too, in its screen's pixels, once it is set
+up for it (`MOUSE_ABSOLUTE=1` and the screen size); see [IO](18_IO.md).
 
 Everything else acts wherever the cursor already is, so a click somewhere
 specific is two commands:

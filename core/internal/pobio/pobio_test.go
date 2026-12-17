@@ -186,17 +186,40 @@ func TestAPIKey(t *testing.T) {
 	}
 }
 
-// received is what a fake board or Pob saw arrive.
+// received is what a fake board or Pob saw arrive. A GET is its /api/status,
+// answered with status; a board's says it positions absolutely on 1920x1080
+// unless a test says otherwise.
 type received struct {
-	mu     sync.Mutex
-	bodies []string
+	mu       sync.Mutex
+	bodies   []string
+	status   string
+	statuses int
 }
 
+const boardStatus = `{"device": "pico-hid", "mouse_absolute": true, "screen": [1920, 1080]}`
+
 func (r *received) handler(w http.ResponseWriter, req *http.Request) {
-	body, _ := io.ReadAll(req.Body)
 	r.mu.Lock()
+	defer r.mu.Unlock()
+	if req.Method == http.MethodGet {
+		r.statuses++
+		if req.URL.Path != "/api/status" || r.status == "-" {
+			http.NotFound(w, req)
+			return
+		}
+		status := r.status
+		if status == "" {
+			status = boardStatus
+		}
+		_, _ = io.WriteString(w, status)
+		return
+	}
+	if req.URL.Path != "/api/control" {
+		http.NotFound(w, req)
+		return
+	}
+	body, _ := io.ReadAll(req.Body)
 	r.bodies = append(r.bodies, string(body))
-	r.mu.Unlock()
 	_, _ = io.WriteString(w, "OK")
 }
 
@@ -206,15 +229,14 @@ func (r *received) all() []string {
 	return append([]string(nil), r.bodies...)
 }
 
-// A board is a relative mouse: a move to a point is the difference from where
-// the cursor was, in steps it can take, and a reset drives into the corner
-// first since it cannot ask where the pointer is.
+// A board is told the point, the same as a Pob, once it has said it positions
+// absolutely on this screen — which it is asked only once.
 func TestOperatorAgainstABoard(t *testing.T) {
 	var got received
 	srv := httptest.NewServer(http.HandlerFunc(got.handler))
 	defer srv.Close()
 
-	op := newOperator(srv.URL, false, "ctrl", 1)
+	op := newOperator(srv.URL, false, "ctrl")
 	op.setBounds(1920, 1080)
 	if err := op.moveTo(300, 20); err != nil {
 		t.Fatal(err)
@@ -231,18 +253,26 @@ func TestOperatorAgainstABoard(t *testing.T) {
 	if err := op.scroll(0, 80); err != nil {
 		t.Fatal(err)
 	}
+	if err := op.drag(10, 5); err != nil {
+		t.Fatal(err)
+	}
+	if err := op.reset(); err != nil {
+		t.Fatal(err)
+	}
 	want := []string{
-		"mouse=MOVE(120,0)", "mouse=MOVE(120,0)", "mouse=MOVE(40,0)",
+		"mouse=MOVE_TO(300,20)",
 		"mouse=CLICK(0,0)",
 		"keycode=CTRL+c",
 		"typing=hi", "keycode=ENTER", "typing=there",
 		"mouse=SCROLL(0,-2)",
+		"mouse=PRESS(0,0)", "mouse=MOVE_TO(310,25)", "mouse=RELEASE(0,0)",
+		"mouse=MOVE_TO(20,20)",
 	}
 	if !reflect.DeepEqual(got.all(), want) {
 		t.Errorf("board saw %q, want %q", got.all(), want)
 	}
-	if x, y := op.position(); x != 300 || y != 20 {
-		t.Errorf("cursor at (%d, %d), want (300, 20)", x, y)
+	if got.statuses != 1 {
+		t.Errorf("the board was asked for its status %d times, want once", got.statuses)
 	}
 	// Off the frame is held to it.
 	_ = op.moveRelative(5000, 5000)
@@ -254,12 +284,55 @@ func TestOperatorAgainstABoard(t *testing.T) {
 	}
 }
 
-// Another Pob takes the point itself.
+// A board that cannot put a MOVE_TO where it is meant to go is not moved at
+// all — not off by a scale, not with a button left held — and says why.
+func TestOperatorRefusesABoardThatCannotPosition(t *testing.T) {
+	cases := []struct{ name, status, want string }{
+		{"relative only", `{"device": "pico-hid", "mouse_absolute": false, "screen": null}`, "MOUSE_ABSOLUTE=1"},
+		{"another screen", `{"device": "pico-hid", "mouse_absolute": true, "screen": [2560, 1440]}`, "2560x1440"},
+		{"old firmware", "-", "update its firmware"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := received{status: c.status}
+			srv := httptest.NewServer(http.HandlerFunc(got.handler))
+			defer srv.Close()
+			op := newOperator(srv.URL, false, "gui")
+			op.setBounds(1920, 1080)
+			err := op.moveTo(300, 20)
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("moveTo said %v, want it to mention %q", err, c.want)
+			}
+			if op.drag(10, 5) == nil || op.dragPath("1,1,0;5,5,10") == nil {
+				t.Error("a drag went ahead")
+			}
+			if len(got.all()) != 0 {
+				t.Errorf("board saw %q, want nothing", got.all())
+			}
+			if x, y := op.position(); x != homeX || y != homeY {
+				t.Errorf("cursor moved to (%d, %d)", x, y)
+			}
+			if op.boardError() == nil {
+				t.Error("no board error to show")
+			}
+
+			// Set up meanwhile, it is taken at the next move.
+			got.mu.Lock()
+			got.status = ""
+			got.mu.Unlock()
+			if err := op.moveTo(300, 20); err != nil || op.boardError() != nil {
+				t.Errorf("a board set up since was still refused: %v", err)
+			}
+		})
+	}
+}
+
+// Another Pob takes the point itself, and is not asked anything first.
 func TestOperatorAgainstAPob(t *testing.T) {
 	var got received
 	srv := httptest.NewServer(http.HandlerFunc(got.handler))
 	defer srv.Close()
-	op := newOperator(srv.URL+"/api/control", true, "gui", 1)
+	op := newOperator(srv.URL, true, "gui")
 	op.setBounds(3000, 2000)
 	_ = op.moveTo(640, 400)
 	_ = op.drag(10, 5)
@@ -277,25 +350,29 @@ func TestOperatorAgainstAPob(t *testing.T) {
 	if !reflect.DeepEqual(got.all(), want) {
 		t.Errorf("pob saw %q, want %q", got.all(), want)
 	}
+	if got.statuses != 0 {
+		t.Error("a Pob was asked for its status")
+	}
 	if x, y := op.position(); x != 160 || y != 120 {
 		t.Errorf("cursor at (%d, %d) after the path, want (160, 120)", x, y)
 	}
 }
 
-// A board is walked along a recorded drag: press, each point in turn, let go.
+// A board is walked along a recorded drag: to the first point, press, each
+// later point in turn, let go.
 func TestOperatorDragPathOnABoard(t *testing.T) {
 	var got received
 	srv := httptest.NewServer(http.HandlerFunc(got.handler))
 	defer srv.Close()
-	op := newOperator(srv.URL, false, "gui", 1)
+	op := newOperator(srv.URL, false, "gui")
 	op.setBounds(1920, 1080)
-	op.mu.Lock()
-	op.x, op.y = 100, 100
-	op.mu.Unlock()
 	if err := op.dragPath("100,100,0;130,110,10;160,120,20"); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"mouse=PRESS(0,0)", "mouse=MOVE(30,10)", "mouse=MOVE(30,10)", "mouse=RELEASE(0,0)"}
+	want := []string{
+		"mouse=MOVE_TO(100,100)", "mouse=PRESS(0,0)",
+		"mouse=MOVE_TO(130,110)", "mouse=MOVE_TO(160,120)", "mouse=RELEASE(0,0)",
+	}
 	if !reflect.DeepEqual(got.all(), want) {
 		t.Errorf("board saw %q, want %q", got.all(), want)
 	}
@@ -308,7 +385,7 @@ func TestOperatorDragPathOnABoard(t *testing.T) {
 func TestConfigRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	cfg, err := Load(dir)
-	if err != nil || cfg.Mode != ModeLocal || cfg.Hardware.Input.Screen != [2]int{1920, 1080} {
+	if err != nil || cfg.Mode != ModeLocal || cfg.Hardware.Input.Screen != [2]int{} {
 		t.Fatalf("defaults = %+v, %v", cfg, err)
 	}
 	cfg.Mode = ModePob
@@ -344,6 +421,13 @@ func TestValidate(t *testing.T) {
 	}
 	cfg = Defaults()
 	cfg.Mode = ModeHardware
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "screen size is empty") {
+		t.Errorf("hardware with no screen size validated: %v", err)
+	}
+	cfg.Hardware.Input.Screen = [2]int{1920, 1080}
+	if err := cfg.Validate(); err != nil {
+		t.Errorf("hardware with a screen size did not validate: %v", err)
+	}
 	cfg.Hardware.Input.Screen = [2]int{1, 1}
 	if err := cfg.Validate(); err == nil {
 		t.Error("a 1x1 screen validated")
@@ -454,6 +538,7 @@ func TestPreviewOpensThePickedCamera(t *testing.T) {
 	cfg.Mode = ModeHardware
 	cfg.Hardware.Input.Device = "8"
 	cfg.Hardware.Output.URL = "http://192.0.2.1/"
+	cfg.Hardware.Input.Screen = [2]int{1920, 1080}
 	if err := m.Set(cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -485,7 +570,7 @@ func TestOperatorScrollKeepsWhatIsUnderANotch(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(got.handler))
 	defer srv.Close()
 
-	op := newOperator(srv.URL, true, "gui", 1)
+	op := newOperator(srv.URL, true, "gui")
 	for i := 0; i < 20; i++ { // 20 × 12 px = 240 px = 6 notches
 		if err := op.scroll(0, 12); err != nil {
 			t.Fatal(err)

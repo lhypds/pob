@@ -88,6 +88,7 @@ func TestBoardCommandsGoToTheControlPath(t *testing.T) {
 		cfg.Mode = ModeHardware
 		cfg.Hardware.Input.Kind = InputURL
 		cfg.Hardware.Input.URL = srv.URL + "/snapshot.jpg"
+		cfg.Hardware.Input.Screen = [2]int{1920, 1080}
 		cfg.Hardware.Output.URL = srv.URL + typed
 		if err := m.Set(cfg); err != nil {
 			t.Fatal(err)

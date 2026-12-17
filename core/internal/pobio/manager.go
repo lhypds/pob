@@ -116,6 +116,13 @@ func (m *Manager) State() State {
 
 func (m *Manager) stateLocked() State {
 	st := State{Mode: m.cfg.Mode, Width: m.w, Height: m.h, Error: m.err}
+	if st.Error == "" && m.op != nil {
+		// A board that refuses to be positioned is the mode's trouble too, and
+		// a working frame does not clear it.
+		if err := m.op.boardError(); err != nil {
+			st.Error = err.Error()
+		}
+	}
 	switch m.cfg.Mode {
 	case ModePob:
 		st.Label = m.cfg.Pob.URL
@@ -239,7 +246,7 @@ func (m *Manager) apply(cfg Config, save bool) error {
 		return nil
 	case ModePob:
 		src = openPob(cfg.Pob.URL)
-		op = newOperator(serverBase(cfg.Pob.URL)+controlPath, true, cfg.Hardware.Output.CmdKey, 1)
+		op = newOperator(serverBase(cfg.Pob.URL), true, cfg.Hardware.Output.CmdKey)
 		m.logf("IO: pob %s", cfg.Pob.URL)
 	case ModeHardware:
 		in := cfg.Hardware.Input
@@ -264,11 +271,11 @@ func (m *Manager) apply(cfg Config, save bool) error {
 			src = openURL(in)
 		}
 		out := cfg.Hardware.Output
-		control := "" // no board: the frame is watched and nothing is sent
+		base := "" // no board: the frame is watched and nothing is sent
 		if out.URL != "" {
-			control = serverBase(out.URL) + controlPath
+			base = serverBase(out.URL)
 		}
-		op = newOperator(control, false, out.CmdKey, out.MouseScale)
+		op = newOperator(base, false, out.CmdKey)
 		m.logf("IO: hardware %s → %s", src.Describe(), out.URL)
 	}
 	op.setBounds(cfg.Hardware.Input.Screen[0], cfg.Hardware.Input.Screen[1])
@@ -282,6 +289,11 @@ func (m *Manager) apply(cfg Config, save bool) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 		defer cancel()
 		if _, err := m.frame(ctx); err != nil {
+			m.logf("IO: %v", err)
+		}
+		// Ask the board now too, so a board that cannot be positioned on this
+		// screen is said at once rather than at the first click.
+		if err := op.checkBoard(); err != nil {
 			m.logf("IO: %v", err)
 		}
 		m.notify()
@@ -348,7 +360,7 @@ func (m *Manager) CaptureShot(opts bridge.ShotOptions) (bridge.Shot, error) {
 	}
 	_, op := m.current()
 	var cursor *Point
-	if opts.WithCursor && op != nil && !op.absolute {
+	if opts.WithCursor && op != nil && !op.pob {
 		// Another Pob draws its own cursor into its frame — the position this
 		// side moved it to — so drawing one here would be two of them.
 		x, y := op.position()

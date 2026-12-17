@@ -2,6 +2,7 @@ package pobio
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -14,54 +15,59 @@ import (
 
 // The output half: the client side of the Operation API in server/command.go,
 // which is the grammar the Pob server and the pico-hid board both take as
-// text/plain POSTs. One client drives either; the one difference is that a Pob
-// takes MOVE_TO, while a board is a USB mouse and only ever moves by so much.
+// text/plain POSTs. One client drives either, and both are told where the
+// cursor goes with MOVE_TO, in frame pixels. A board can only take that when it
+// has absolute positioning on for the same screen size the frame is rendered
+// at, so it is asked first (checkBoard).
 
 // operator sends the commands and keeps the virtual cursor, which in a remote
 // mode lives here rather than in the shell — the frame it is drawn into is made
 // here too.
 type operator struct {
-	url      string
-	absolute bool // MOVE_TO works: the target is a Pob
-	cmdKey   string
-	scale    float64
-	client   *http.Client
+	url    string // where commands are POSTed; "" for none
+	status string // a board's /api/status, asked before it is moved; "" for a Pob
+	pob    bool   // the target is another Pob: it draws its own cursor and takes drag= whole
+	cmdKey string
+	client *http.Client
 
 	mu      sync.Mutex
 	x, y    float64 // the virtual cursor, in frame pixels
 	w, h    int     // the frame's size, the box the cursor is held in
 	lastErr error
+	// The screen size the board last agreed to position for, and why it did
+	// not when it was last asked.
+	checkedW, checkedH int
+	boardErr           error
 	// What scrolls have asked for and no notch has carried yet, in pixels.
 	scrollX, scrollY float64
 }
 
-// newOperator takes the full address commands are POSTed to, or "" for none.
-func newOperator(url string, absolute bool, cmdKey string, scale float64) *operator {
-	if scale <= 0 {
-		scale = 1
-	}
+// newOperator takes the server's root — "http://192.168.1.50" — or "" for no
+// output, and whether it is another Pob rather than a board.
+func newOperator(base string, pob bool, cmdKey string) *operator {
 	if cmdKey == "" {
 		cmdKey = "gui"
 	}
-	return &operator{
-		url:      url,
-		absolute: absolute,
-		cmdKey:   cmdKey,
-		scale:    scale,
-		client:   &http.Client{Timeout: 10 * time.Second},
-		x:        homeX,
-		y:        homeY,
+	o := &operator{
+		pob:    pob,
+		cmdKey: cmdKey,
+		client: &http.Client{Timeout: 10 * time.Second},
+		x:      homeX,
+		y:      homeY,
 	}
+	if base != "" {
+		o.url = base + controlPath
+		if !pob {
+			o.status = base + statusPath
+		}
+	}
+	return o
 }
 
 // Where a reset parks the cursor — the shells' home corner.
 const (
 	homeX = 20
 	homeY = 20
-	// maxStep is the furthest one relative move is sent as: a USB mouse report
-	// carries a signed byte per axis, and a board that is handed more may clip
-	// it. A long move is several commands.
-	maxStep = 120
 )
 
 // post sends one command body and waits for the answer, which is what paces the
@@ -122,80 +128,102 @@ func (o *operator) position() (int, int) {
 }
 
 // moveTo puts the cursor at (x, y) in frame pixels and the target's pointer
-// with it: one MOVE_TO for a Pob, a run of relative moves for a board.
+// with it, as one MOVE_TO.
 func (o *operator) moveTo(x, y float64) error {
+	if err := o.checkBoard(); err != nil {
+		return err
+	}
 	o.mu.Lock()
 	x, y = o.clampLocked(x, y)
-	dx, dy := x-o.x, y-o.y
 	o.x, o.y = x, y
 	o.mu.Unlock()
-	if o.absolute {
-		return o.post(fmt.Sprintf("mouse=MOVE_TO(%d,%d)", int(math.Round(x)), int(math.Round(y))))
-	}
-	return o.moveBy(dx, dy)
+	return o.post(fmt.Sprintf("mouse=MOVE_TO(%d,%d)", int(math.Round(x)), int(math.Round(y))))
 }
 
 func (o *operator) moveRelative(dx, dy float64) error {
 	o.mu.Lock()
-	x, y := o.clampLocked(o.x+dx, o.y+dy)
-	dx, dy = x-o.x, y-o.y
-	o.x, o.y = x, y
+	x, y := o.x+dx, o.y+dy
 	o.mu.Unlock()
-	if o.absolute {
-		return o.post(fmt.Sprintf("mouse=MOVE_TO(%d,%d)", int(math.Round(x)), int(math.Round(y))))
-	}
-	return o.moveBy(dx, dy)
+	return o.moveTo(x, y)
 }
 
-// moveBy sends a relative move in steps a board can take, scaled.
-func (o *operator) moveBy(dx, dy float64) error {
-	rx := int(math.Round(dx * o.scale))
-	ry := int(math.Round(dy * o.scale))
-	for rx != 0 || ry != 0 {
-		sx := clampStep(rx)
-		sy := clampStep(ry)
-		if err := o.post(fmt.Sprintf("mouse=MOVE(%d,%d)", sx, sy)); err != nil {
-			return err
-		}
-		rx -= sx
-		ry -= sy
+// reset sends the cursor home.
+func (o *operator) reset() error {
+	return o.moveTo(homeX, homeY)
+}
+
+// checkBoard makes sure a board puts a MOVE_TO where it is meant to go: it
+// must have absolute positioning on, for the same screen size this side
+// renders its frame at. A size it agreed to is not asked about again; a
+// refusal is, at the next move, so a board set up meanwhile is taken without
+// applying the IO settings again. A Pob needs no asking.
+func (o *operator) checkBoard() error {
+	if o.status == "" {
+		return nil
+	}
+	o.mu.Lock()
+	w, h := o.w, o.h
+	agreed := w > 0 && w == o.checkedW && h == o.checkedH
+	o.mu.Unlock()
+	if agreed {
+		return nil
+	}
+	err := o.askBoard(w, h)
+	o.mu.Lock()
+	if err == nil {
+		o.checkedW, o.checkedH = w, h
+	}
+	o.boardErr = err
+	o.mu.Unlock()
+	if err != nil {
+		o.setErr(err)
+	}
+	return err
+}
+
+func (o *operator) askBoard(w, h int) error {
+	if w <= 0 || h <= 0 {
+		return errors.New("the screen size is not set")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, o.status, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := o.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	var st struct {
+		MouseAbsolute bool  `json:"mouse_absolute"`
+		Screen        []int `json:"screen"`
+	}
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&st) != nil {
+		return fmt.Errorf("%s did not say whether the board positions absolutely — update its firmware", o.status)
+	}
+	if !st.MouseAbsolute {
+		return fmt.Errorf("the board does not position absolutely: put MOUSE_ABSOLUTE=1, SCREEN_WIDTH=%d and SCREEN_HEIGHT=%d in its settings.toml, then upload with --all and reboot it", w, h)
+	}
+	if len(st.Screen) != 2 || st.Screen[0] != w || st.Screen[1] != h {
+		return fmt.Errorf("the board's screen is %s but the Screen set here is %dx%d: they must be the same — change SCREEN_WIDTH and SCREEN_HEIGHT on the board, or Screen here", screenText(st.Screen), w, h)
 	}
 	return nil
 }
 
-func clampStep(v int) int {
-	if v > maxStep {
-		return maxStep
+func screenText(s []int) string {
+	if len(s) != 2 {
+		return "not set"
 	}
-	if v < -maxStep {
-		return -maxStep
-	}
-	return v
+	return fmt.Sprintf("%dx%d", s[0], s[1])
 }
 
-// reset sends the cursor home. A board has no idea where its pointer is, so it
-// is driven into the top-left corner first — further than any screen is wide —
-// and the home position measured from there.
-func (o *operator) reset() error {
-	if !o.absolute {
-		o.mu.Lock()
-		w, h := o.w, o.h
-		o.mu.Unlock()
-		span := math.Max(float64(w), float64(h))
-		if span < 2000 {
-			span = 2000
-		}
-		steps := int(math.Ceil(span*o.scale/maxStep)) + 2
-		for i := 0; i < steps; i++ {
-			if err := o.post(fmt.Sprintf("mouse=MOVE(%d,%d)", -maxStep, -maxStep)); err != nil {
-				return err
-			}
-		}
-		o.mu.Lock()
-		o.x, o.y = 0, 0
-		o.mu.Unlock()
-	}
-	return o.moveTo(homeX, homeY)
+// boardError is why the board last refused to be moved, or nil.
+func (o *operator) boardError() error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.boardErr
 }
 
 func (o *operator) click() error       { return o.post("mouse=CLICK(0,0)") }
@@ -203,8 +231,12 @@ func (o *operator) rightClick() error  { return o.post("mouse=RIGHT_CLICK(0,0)")
 func (o *operator) doubleClick() error { return o.post("mouse=DOUBLE_CLICK(0,0)") }
 
 // drag presses where the cursor is, moves, and lets go — which both targets
-// play out as one drag.
+// play out as one drag. The board is asked first, so a refusal cannot leave
+// the button held.
 func (o *operator) drag(dx, dy float64) error {
+	if err := o.checkBoard(); err != nil {
+		return err
+	}
 	if err := o.post("mouse=PRESS(0,0)"); err != nil {
 		return err
 	}
@@ -224,7 +256,7 @@ func (o *operator) dragPath(path string) error {
 	if err != nil {
 		return err
 	}
-	if o.absolute {
+	if o.pob {
 		last := points[len(points)-1]
 		o.mu.Lock()
 		o.x, o.y = o.clampLocked(last.x, last.y)

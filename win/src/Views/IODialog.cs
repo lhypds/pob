@@ -58,10 +58,15 @@ public sealed class IODialog : Window
     private readonly TextBox _inUrl = new();
     private readonly TextBox _screenW = new() { Width = 70 };
     private readonly TextBox _screenH = new() { Width = 70 };
-    private readonly TextBox _outUrl = new();
+    // Typed into, or picked from the boards a scan found: the rows name the
+    // board, and what picking one puts in the field is the address alone.
+    private sealed record Board(string Url, string Id)
+    {
+        public string Label => Id.Length > 0 ? $"{Id} — {Url}" : Url;
+    }
+    private readonly ComboBox _outUrl = new() { IsEditable = true, DisplayMemberPath = nameof(Board.Label) };
     private readonly Button _scan = new() { Content = "Scan", ToolTip = "Look for pico-hid boards on the local network" };
     private readonly ComboBox _cmdKey = new();
-    private readonly TextBox _mouseScale = new() { Width = 50 };
 
     private readonly TextBlock _calStatus = new();
     private readonly PictureView _raw = new() { ShowCorners = true };
@@ -257,21 +262,18 @@ public sealed class IODialog : Window
         _hwBox.Children.Add(_urlRow);
 
         _hwBox.Children.Add(Row("Screen", Line(_screenW, new TextBlock { Text = "×", Foreground = Dim, VerticalAlignment = VerticalAlignment.Center }, _screenH)));
-        _hwBox.Children.Add(Hint("The resolution of the screen the camera is looking at. The straightened frame is rendered at exactly this size, so a pixel in the frame is a pixel on that screen and a move of one is one."));
+        _hwBox.Children.Add(Hint("Required: the resolution of the screen the camera is looking at. The straightened frame is rendered at exactly this size, so a pixel in the frame is a pixel on that screen, and the board puts the pointer in those pixels — its SCREEN_WIDTH and SCREEN_HEIGHT must be the same."));
 
         _outUrl.ToolTip = "http://192.168.1.50 — the pico-hid board's address";
+        TextSearch.SetTextPath(_outUrl, nameof(Board.Url));
         _scan.Click += (_, _) => Scan();
         _hwBox.Children.Add(Row("Output", Fill(_outUrl, _scan)));
 
         _cmdKey.Items.Add("GUI — Command, for a Mac behind the board");
         _cmdKey.Items.Add("CTRL — for Windows or Linux");
         _cmdKey.SelectedIndex = 0;
-        _mouseScale.ToolTip = "Mouse scale: multiplies every move";
-        var scale = new StackPanel { Orientation = Orientation.Horizontal };
-        scale.Children.Add(new TextBlock { Text = "scale", Foreground = Dim, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
-        scale.Children.Add(_mouseScale);
-        _hwBox.Children.Add(Row("cmd is", Fill(_cmdKey, scale)));
-        _hwBox.Children.Add(Hint("The board is a USB mouse and keyboard to the machine it is plugged into. Turn pointer acceleration off there, so one HID unit is one pixel; the scale multiplies every move for when it is not."));
+        _hwBox.Children.Add(Row("cmd is", _cmdKey));
+        _hwBox.Children.Add(Hint("The board is a USB mouse and keyboard to the machine it is plugged into, and puts the pointer at the point it is sent. It needs MOUSE_ABSOLUTE=1, and the Screen above as SCREEN_WIDTH and SCREEN_HEIGHT, in its settings.toml."));
     }
 
     private void BuildCalibration()
@@ -634,14 +636,16 @@ public sealed class IODialog : Window
         double fps = Num(input?["fps"]);
         _fps.Text = fps > 0 ? Number(fps) : "";
         _inUrl.Text = Str(input?["url"]);
-        double sw = 1920, sh = 1080;
+        // No size is guessed: it has to be the target's own, and match the board.
+        double sw = 0, sh = 0;
         if (input?["screen"] is JsonArray screen && screen.Count == 2)
         {
-            sw = Num(screen[0], sw);
-            sh = Num(screen[1], sh);
+            sw = Num(screen[0]);
+            sh = Num(screen[1]);
         }
-        _screenW.Text = Number(sw);
-        _screenH.Text = Number(sh);
+        bool sized = sw > 0 && sh > 0;
+        _screenW.Text = sized ? Number(sw) : "";
+        _screenH.Text = sized ? Number(sh) : "";
         _k1.Value = Num(input?["k1"]);
         _k2.Value = Num(input?["k2"]);
         if (input?["corners"] is JsonArray corners && corners.Count == 4)
@@ -658,8 +662,6 @@ public sealed class IODialog : Window
         }
         _outUrl.Text = Str(output?["url"]);
         _cmdKey.SelectedIndex = Str(output?["cmd_key"], "gui") == "ctrl" ? 1 : 0;
-        double scale = Num(output?["mouse_scale"], 1);
-        _mouseScale.Text = Number(scale > 0 ? scale : 1);
         UpdateVisibility();
     }
 
@@ -686,7 +688,7 @@ public sealed class IODialog : Window
         input["k2"] = _k2.Value;
         output["url"] = _outUrl.Text.Trim();
         output["cmd_key"] = CmdKeys[_cmdKey.SelectedIndex == 1 ? 1 : 0];
-        output["mouse_scale"] = double.TryParse(_mouseScale.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double s) && s > 0 ? s : 1;
+        output.Remove("mouse_scale"); // gone: the board positions absolutely
         return cfg;
     }
 
@@ -791,7 +793,7 @@ public sealed class IODialog : Window
     // ── the board ───────────────────────────────────────────────────────────
 
     // Looks for pico-hid boards on the local network. One is put straight into
-    // the field; of several, the user picks.
+    // the field; several wait in its dropdown.
     private void Scan()
     {
         _scan.IsEnabled = false;
@@ -807,13 +809,18 @@ public sealed class IODialog : Window
                 Say("Cannot scan the network: " + error, true);
                 return;
             }
-            var boards = new List<(string Url, string Id)>();
+            var boards = new List<Board>();
             if (reply is JsonElement r && r.TryGetProperty("boards", out JsonElement list) &&
                 list.ValueKind == JsonValueKind.Array)
             {
-                foreach (JsonElement board in list.EnumerateArray())
-                    boards.Add((Str(board, "url"), Str(board, "id")));
+                foreach (JsonElement b in list.EnumerateArray())
+                    boards.Add(new Board(Str(b, "url"), Str(b, "id")));
             }
+            // Emptying the list empties the field with it.
+            string typed = _outUrl.Text;
+            _outUrl.Items.Clear();
+            foreach (Board board in boards) _outUrl.Items.Add(board);
+            _outUrl.Text = typed;
             if (boards.Count == 0)
             {
                 Say("No pico-hid board was found — check it is powered and on this network.", true);
@@ -821,25 +828,13 @@ public sealed class IODialog : Window
             }
             if (boards.Count == 1)
             {
-                PickBoard(boards[0].Url, boards[0].Id);
+                Board only = boards[0];
+                _outUrl.Text = only.Url;
+                Say($"Found {(only.Id.Length > 0 ? only.Id : "a pico-hid board")} at {only.Url} — Apply to use it.");
                 return;
             }
-            Say($"Found {boards.Count} boards — pick one.");
-            var menu = new ContextMenu { PlacementTarget = _scan, Placement = PlacementMode.Bottom };
-            foreach ((string url, string id) in boards)
-            {
-                var item = new MenuItem { Header = id.Length > 0 ? $"{id} — {url}" : url };
-                item.Click += (_, _) => PickBoard(url, id);
-                menu.Items.Add(item);
-            }
-            menu.IsOpen = true;
+            Say($"Found {boards.Count} boards — pick one from the Output list.");
         });
-    }
-
-    private void PickBoard(string url, string id)
-    {
-        _outUrl.Text = url;
-        Say($"Found {(id.Length > 0 ? id : "a pico-hid board")} at {url} — Apply to use it.");
     }
 
     // ── calibration ─────────────────────────────────────────────────────────
