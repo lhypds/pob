@@ -76,6 +76,54 @@ Commands:
                      instance inside it and the vnc:// address of its screen.
                      What the running instance is doing is status; with
                      --session, show that session instead
+  autostart [instance] [on|off]
+                     Which instances start when you log in. With nothing named,
+                     lists them all with the ones that do ticked — space to
+                     tick or untick, enter to save. With an instance, on or off
+                     sets it, and nothing says whether it does. A LaunchAgent on
+                     macOS, ~/.config/autostart on Linux, the registry's Run key
+                     on Windows; ~/.pob/autostart lists the ids
+  check              Read src/main.macro.psl and the files it calls, and look
+                     over what a run needs of this machine — psl, what psl fills
+                     slots with, the app and the core behind it, settings.json.
+                     Prints everything wrong and runs nothing. Works with
+                     nothing running, and exits 1 when there is anything to fix.
+                     --macropsl reads that file in its place
+  click [x y]        Click there, or where the cursor is. rightclick and
+                     doubleclick are the same command for the other two
+  clickthrough on    Pass clicks on the overlay down to the window underneath
+  clickthrough off   Keep them; the overlay takes the clicks itself
+  config             Open ~/.pob/settings.json in vim
+  cursor             Where the cursor is, in the view's pixels
+  del, delete [instance…]
+                     Delete instances — named, or picked from the list (space
+                     to tick, a for all, enter to delete): their macros and
+                     every session in them, and every VM made on them (stopped
+                     and removed with its disk). Asks first, unless --yes
+  drag x1 y1 x2 y2 [hold [stay]]
+                     Press at the first point and release at the second,
+                     waiting hold ms before moving and stay ms before letting
+                     go (default 200 and 0)
+  help               Show this help
+  inst, instance [list] [instance]
+                     List every instance and tick some (arrow keys or j/k,
+                     space to tick, a for all, enter), then pick what to do
+                     with them: show info, start, restart, kill, or delete —
+                     start offered when one is stopped, restart and kill when
+                     one is running. A name shows that one's info directly
+  io                 Where the frame comes from and the clicks go: the window
+                     (local), another Pob, or a camera and a pico-hid board
+                     (hardware) — the toolbar's IO button. Prints the state
+  io local           Back to the window
+  io pob <url>       Another Pob's view and control, by its instance address
+  key <key>…         Press keys in turn: return, escape, cmd+v, ctrl+shift+t
+  kill, shutdown     Quit running instances: the app and its core. At a
+                     terminal it lists the running ones to tick (space, a for
+                     all, enter to kill); in a script it is the current one
+  kill <name>        Stop what that name is running, from the listing a bare pob
+                     prints: an instance id or name, stopped wherever it is
+                     running — this machine, a microVM, or both — or a sandbox
+                     name, which is that VM and the Pob on it. --all is every VM
   launch [instance…] Start the app. With nothing named, lists the instances and
                      asks which to start — arrow keys to move, space to tick
                      several, enter to start. Each instance runs on its own
@@ -110,6 +158,69 @@ Commands:
                      screen once Pob is up — TigerVNC where it is installed,
                      macOS's Screen Sharing otherwise. POB_MSB_VIEWER names
                      another. Only with --msb: it is that machine's screen
+  lock on            Hold the window to its size; dragging it carries the
+                     windows underneath along, so a macro's coordinates keep
+                     landing where they were recorded
+  lock off           Let the window be resized again
+  log                Follow ~/.pob/app.log as it grows (tail -f), until Ctrl-C
+  mcp status         Show MCP server info (URL, tools, client config)
+  mcp start [port]   Register the MCP server in the user settings of installed
+                     agent CLIs (claude, gemini) and print its info. The server
+                     itself starts with the instance; [port] moves it there
+  mcp stop           Stop the MCP server and remove those registrations
+  move x y           Move the cursor there
+  new [name]         Create an instance — its own src/ macros and logs — and make
+                     it the one Pob starts next. The name is optional: without
+                     one the instance goes by its id
+  purge              Take everything Pob has on this machine away: every microVM,
+                     running or stopped, removed with its disk, and every
+                     instance with its macros and every session in it. What is
+                     running is stopped on the way. Asks first — with the list of what is about
+                     to go — unless --yes. settings.json stays
+  record start       Record what you do into src/main.macro.psl — the toolbar
+                     Record button. It appends, and never clears
+  record stop        Stop recording
+  relaunch           Quit the running instance and start it again. This is also
+                     how fullscreen is left and entered on a Pob that is up:
+                     --fullscreen brings it back over the whole screen, and a
+                     plain relaunch brings a fullscreen one back as a window
+  reset              Stop the running session and send the cursor back to the
+                     corner every replay starts from
+  restart [instance…]
+                     Stop the running session and start it again, once it has
+                     actually stopped — instances chosen the same way.
+                     --macropsl runs that file in its place
+  screenshot         Capture a screenshot; prints the saved file path
+  scroll dx dy [x y] Scroll that far — dy > 0 is down — there, or under the cursor
+  sessions           List every instance's sessions, under a heading each
+  start [instance…]  Execute src/main.macro.psl (the toolbar Execute button) —
+                     the run stop stops — on running instances: named, --all,
+                     or picked from the list of running ones (space to tick,
+                     a for all). With nobody at the keyboard it is the current
+                     instance. --macropsl runs that file in its place
+  status             Live status of the instance
+  stop [instance…]   Stop the running session, on instances chosen the same way
+  stream start       Stream what Pob frames as live video — the toolbar Stream
+                     button — and print the address to open in VLC (needs ffmpeg)
+  stream stop        Stop the stream
+  stream             Say whether it is streaming, and where
+  type <text>        Type text at the keyboard focus
+  update             Install the latest release over this one — the same
+                     installer the one-line install uses, pointed at this
+                     install. Pob has to be closed first
+  update --check     Say what is installed and what the latest release is, and
+                     install nothing; exits 1 when there is a newer one
+  version            Print the Pob version
+  view               Save a picture of what Pob frames and print its path and
+                     size — the picture the commands below are aimed with: their
+                     coordinates are its pixels, from its top-left corner. It is
+                     shrunk to 1500 pixels on its long edge
+  view x y w h       Only that region of the last view, at the same scale.
+                     --zoom returns it at the screen's own resolution instead,
+                     for text the view left too small. --out FILE says where to
+                     save it, --cursor draws the virtual cursor in
+  viewer [instance]  Pick a running instance from the list and open its /view
+                     page in the browser. --no-open only prints the address
   vm                 Show the vm commands below
   vm list [name]     List the microVMs and pick one to open a VNC viewer on —
                      arrow keys to move, enter to open. Only a running VM has a
@@ -140,117 +251,6 @@ Commands:
                      Run a shell command inside a running VM picked from the
                      list (--vm <name> to name it), with this terminal attached;
                      the command's exit status is pob's
-  new [name]         Create an instance — its own src/ macros and logs — and make
-                     it the one Pob starts next. The name is optional: without
-                     one the instance goes by its id
-  autostart [instance] [on|off]
-                     Which instances start when you log in. With nothing named,
-                     lists them all with the ones that do ticked — space to
-                     tick or untick, enter to save. With an instance, on or off
-                     sets it, and nothing says whether it does. A LaunchAgent on
-                     macOS, ~/.config/autostart on Linux, the registry's Run key
-                     on Windows; ~/.pob/autostart lists the ids
-  del, delete [instance…]
-                     Delete instances — named, or picked from the list (space
-                     to tick, a for all, enter to delete): their macros and
-                     every session in them, and every VM made on them (stopped
-                     and removed with its disk). Asks first, unless --yes
-  purge              Take everything Pob has on this machine away: every microVM,
-                     running or stopped, removed with its disk, and every
-                     instance with its macros and every session in it. What is
-                     running is stopped on the way. Asks first — with the list of what is about
-                     to go — unless --yes. settings.json stays
-  status             Live status of the instance
-  sessions           List every instance's sessions, under a heading each
-  inst, instance [list] [instance]
-                     List every instance and tick some (arrow keys or j/k,
-                     space to tick, a for all, enter), then pick what to do
-                     with them: show info, start, restart, kill, or delete —
-                     start offered when one is stopped, restart and kill when
-                     one is running. A name shows that one's info directly
-  viewer [instance]  Pick a running instance from the list and open its /view
-                     page in the browser. --no-open only prints the address
-  config             Open ~/.pob/settings.json in vim
-  log                Follow ~/.pob/app.log as it grows (tail -f), until Ctrl-C
-  check              Read src/main.macro.psl and the files it calls, and look
-                     over what a run needs of this machine — psl, what psl fills
-                     slots with, the app and the core behind it, settings.json.
-                     Prints everything wrong and runs nothing. Works with
-                     nothing running, and exits 1 when there is anything to fix.
-                     --macropsl reads that file in its place
-  start [instance…]  Execute src/main.macro.psl (the toolbar Execute button) —
-                     the run stop stops — on running instances: named, --all,
-                     or picked from the list of running ones (space to tick,
-                     a for all). With nobody at the keyboard it is the current
-                     instance. --macropsl runs that file in its place
-  stop [instance…]   Stop the running session, on instances chosen the same way
-  restart [instance…]
-                     Stop the running session and start it again, once it has
-                     actually stopped — instances chosen the same way.
-                     --macropsl runs that file in its place
-  reset              Stop the running session and send the cursor back to the
-                     corner every replay starts from
-  record start       Record what you do into src/main.macro.psl — the toolbar
-                     Record button. It appends, and never clears
-  record stop        Stop recording
-  lock on            Hold the window to its size; dragging it carries the
-                     windows underneath along, so a macro's coordinates keep
-                     landing where they were recorded
-  lock off           Let the window be resized again
-  clickthrough on    Pass clicks on the overlay down to the window underneath
-  clickthrough off   Keep them; the overlay takes the clicks itself
-  stream start       Stream what Pob frames as live video — the toolbar Stream
-                     button — and print the address to open in VLC (needs ffmpeg)
-  stream stop        Stop the stream
-  stream             Say whether it is streaming, and where
-  kill, shutdown     Quit running instances: the app and its core. At a
-                     terminal it lists the running ones to tick (space, a for
-                     all, enter to kill); in a script it is the current one
-  kill <name>        Stop what that name is running, from the listing a bare pob
-                     prints: an instance id or name, stopped wherever it is
-                     running — this machine, a microVM, or both — or a sandbox
-                     name, which is that VM and the Pob on it. --all is every VM
-  relaunch           Quit the running instance and start it again. This is also
-                     how fullscreen is left and entered on a Pob that is up:
-                     --fullscreen brings it back over the whole screen, and a
-                     plain relaunch brings a fullscreen one back as a window
-  screenshot         Capture a screenshot; prints the saved file path
-  view               Save a picture of what Pob frames and print its path and
-                     size — the picture the commands below are aimed with: their
-                     coordinates are its pixels, from its top-left corner. It is
-                     shrunk to 1500 pixels on its long edge
-  view x y w h       Only that region of the last view, at the same scale.
-                     --zoom returns it at the screen's own resolution instead,
-                     for text the view left too small. --out FILE says where to
-                     save it, --cursor draws the virtual cursor in
-  click [x y]        Click there, or where the cursor is. rightclick and
-                     doubleclick are the same command for the other two
-  move x y           Move the cursor there
-  drag x1 y1 x2 y2 [hold [stay]]
-                     Press at the first point and release at the second,
-                     waiting hold ms before moving and stay ms before letting
-                     go (default 200 and 0)
-  scroll dx dy [x y] Scroll that far — dy > 0 is down — there, or under the cursor
-  type <text>        Type text at the keyboard focus
-  key <key>…         Press keys in turn: return, escape, cmd+v, ctrl+shift+t
-  cursor             Where the cursor is, in the view's pixels
-  io                 Where the frame comes from and the clicks go: the window
-                     (local), another Pob, or a camera and a pico-hid board
-                     (hardware) — the toolbar's IO button. Prints the state
-  io local           Back to the window
-  io pob <url>       Another Pob's view and control, by its instance address
-  mcp status         Show MCP server info (URL, tools, client config)
-  mcp start [port]   Register the MCP server in the user settings of installed
-                     agent CLIs (claude, gemini) and print its info. The server
-                     itself starts with the instance; [port] moves it there
-  mcp stop           Stop the MCP server and remove those registrations
-  update             Install the latest release over this one — the same
-                     installer the one-line install uses, pointed at this
-                     install. Pob has to be closed first
-  update --check     Say what is installed and what the latest release is, and
-                     install nothing; exits 1 when there is a newer one
-  version            Print the Pob version
-  help               Show this help
 
 Update options (after "update"):
   --version VER      Install that release instead of the latest — how a release
