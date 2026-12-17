@@ -212,6 +212,7 @@ func (s *ioShell) input(params map[string]any) {
 //	config   -> {"config": …, "state": …}
 //	set      {"config": …} -> the same, after applying and saving it
 //	devices  -> {"devices": [{"id": …, "name": …}]}
+//	scan     -> {"boards": [{"url": …, "id": …}]}, the pico-hid boards on this network
 //	detect   {"camera": …} -> {"corners": [{"x": …, "y": …} × 4]}
 //	probe    {"url": …} -> {"instance": …, "url": …}
 //	raw      {"maxWidth": …, "quality": …, "camera": …} -> {"image": base64 JPEG, "sourceWidth": …, "sourceHeight": …}
@@ -268,6 +269,13 @@ func (s *ioShell) answer(op string, params map[string]any) (map[string]any, erro
 			list = []pobio.Device{}
 		}
 		return map[string]any{"devices": list}, nil
+	case "scan":
+		boards, err := pobio.ScanBoards()
+		if err != nil {
+			return nil, err
+		}
+		applog.Logf("IO: the scan found %d pico-hid board(s)", len(boards))
+		return map[string]any{"boards": boards}, nil
 	case "detect":
 		corners, err := s.io.Detect(pickedCamera(params))
 		if err != nil {

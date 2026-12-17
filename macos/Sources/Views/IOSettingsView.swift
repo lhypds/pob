@@ -121,8 +121,9 @@ struct IOSettingsView: View {
                         }
                     }
                     .labelsHidden()
-                    Button("List") { model.loadDevices() }
+                    Button("Refresh") { model.refreshDevices() }
                         .disabled(model.listing)
+                        .help("Look for cameras again")
                 }
                 row("Size / fps") {
                     TextField("1280x720", text: $model.size)
@@ -152,9 +153,13 @@ struct IOSettingsView: View {
             }
             hint("The resolution of the screen the camera is looking at. The straightened frame is rendered at exactly this size, so a pixel in the frame is a pixel on that screen and a move of one is one.")
             row("Output") {
-                TextField("http://192.168.1.50/ — the pico-hid board's API", text: $model.outputURL)
+                TextField("http://192.168.1.50 — the pico-hid board's address", text: $model.outputURL)
                     .textFieldStyle(.roundedBorder)
                     .font(.system(size: 12, design: .monospaced))
+                Button(model.scanning ? "Scanning…" : "Scan") { model.scan() }
+                    .disabled(model.scanning)
+                    .help("Look for pico-hid boards on the local network")
+                    .popover(isPresented: $model.choosingBoard, arrowEdge: .bottom) { boardList }
             }
             row("cmd is") {
                 Picker("", selection: $model.cmdKey) {
@@ -170,6 +175,18 @@ struct IOSettingsView: View {
             }
             hint("The board is a USB mouse and keyboard to the machine it is plugged into. Turn pointer acceleration off there, so one HID unit is one pixel; the scale multiplies every move for when it is not.")
         }
+    }
+
+    /// The boards a scan found, when there is more than one to choose from.
+    private var boardList: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(model.boards, id: \.url) { board in
+                Button(board.label) { model.pick(board) }
+                    .buttonStyle(.link)
+                    .font(.system(size: 12, design: .monospaced))
+            }
+        }
+        .padding(12)
     }
 
     // MARK: - Calibration
@@ -359,6 +376,13 @@ final class IOSettingsModel: ObservableObject {
 
     struct DeviceChoice { let id: String; let label: String }
 
+    /// A pico-hid board a scan found. Older firmware does not give its id.
+    struct Board {
+        let url: String
+        let id: String
+        var label: String { id.isEmpty ? url : "\(id) — \(url)" }
+    }
+
     @Published var mode = "local"
     @Published var pobURL = ""
     @Published var kind = "webcam"
@@ -383,6 +407,9 @@ final class IOSettingsModel: ObservableObject {
     @Published var busy = false
     @Published var probing = false
     @Published var listing = false
+    @Published var scanning = false
+    @Published var boards: [Board] = []
+    @Published var choosingBoard = false
     @Published var detecting = false
     @Published var note = ""
     @Published var noteIsError = false
@@ -400,6 +427,9 @@ final class IOSettingsModel: ObservableObject {
     /// handed back as it came.
     private var config: [String: Any] = [:]
     private var rawBusy = false
+    /// Whether the cameras have been asked for, which happens by itself once
+    /// in the life of the dialog; after that it is the Refresh button's.
+    private var listed = false
 
     /// Whether the form has a camera picked — which the core opens for the
     /// picture without it being applied.
@@ -463,7 +493,7 @@ final class IOSettingsModel: ObservableObject {
                 self.fill(body["config"] as? [String: Any] ?? [:])
                 self.show(state: body["state"] as? [String: Any])
                 self.loaded = true
-                if self.mode == "hardware" { self.loadDevices() }
+                self.listDevicesOnce()
                 self.refreshRaw()
             case let .failure(error):
                 self.say("Cannot read the IO config: \(error.message)", bad: true)
@@ -558,7 +588,6 @@ final class IOSettingsModel: ObservableObject {
                 if !quiet {
                     self.say(wanted == "local" ? "Back to the window." : "Applied — the window now shows the remote frame.")
                 }
-                if wanted == "hardware", self.devices.isEmpty { self.loadDevices() }
                 self.refreshRaw()
             case let .failure(error):
                 self.say(error.message, bad: true)
@@ -611,9 +640,21 @@ final class IOSettingsModel: ObservableObject {
 
     // MARK: - Cameras
 
-    func loadDevices() {
+    /// Fills the camera list the first time it is on show.
+    private func listDevicesOnce() {
+        guard previewing, !listed else { return }
+        loadDevices()
+    }
+
+    func refreshDevices() {
+        say("")
+        loadDevices()
+    }
+
+    private func loadDevices() {
         guard let bridge, !listing else { return }
         listing = true
+        listed = true
         bridge.ioRequest("devices") { [weak self] result in
             guard let self else { return }
             self.listing = false
@@ -631,6 +672,42 @@ final class IOSettingsModel: ObservableObject {
                 self.say("Cannot list cameras: \(error.message)", bad: true)
             }
         }
+    }
+
+    // MARK: - The board
+
+    /// Looks for pico-hid boards on the local network. One is put straight
+    /// into the field; of several, the user picks.
+    func scan() {
+        guard let bridge, !scanning else { return }
+        scanning = true
+        say("Looking for a pico-hid board on the local network…")
+        bridge.ioRequest("scan") { [weak self] result in
+            guard let self else { return }
+            self.scanning = false
+            switch result {
+            case let .success(body):
+                self.boards = (body["boards"] as? [[String: Any]] ?? []).map {
+                    Board(url: $0["url"] as? String ?? "", id: $0["id"] as? String ?? "")
+                }
+                if self.boards.isEmpty {
+                    self.say("No pico-hid board was found — check it is powered and on this network.", bad: true)
+                } else if self.boards.count == 1 {
+                    self.pick(self.boards[0])
+                } else {
+                    self.say("Found \(self.boards.count) boards — pick one.")
+                    self.choosingBoard = true
+                }
+            case let .failure(error):
+                self.say("Cannot scan the network: \(error.message)", bad: true)
+            }
+        }
+    }
+
+    func pick(_ board: Board) {
+        choosingBoard = false
+        outputURL = board.url
+        say("Found \(board.id.isEmpty ? "a pico-hid board" : board.id) at \(board.url) — Apply to use it.")
     }
 
     // MARK: - Calibration
@@ -695,6 +772,7 @@ final class IOSettingsModel: ObservableObject {
     /// tick asks for the new one.
     func pickChanged() {
         guard loaded else { return }
+        listDevicesOnce()
         rawImage = nil
         rawEmpty = previewing ? "Opening the camera…" : (hasRaw ? "" : Self.noRaw)
         refreshRaw()

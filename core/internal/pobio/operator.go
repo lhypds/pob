@@ -35,6 +35,7 @@ type operator struct {
 	scrollX, scrollY float64
 }
 
+// newOperator takes the full address commands are POSTed to, or "" for none.
 func newOperator(url string, absolute bool, cmdKey string, scale float64) *operator {
 	if scale <= 0 {
 		scale = 1
@@ -43,7 +44,7 @@ func newOperator(url string, absolute bool, cmdKey string, scale float64) *opera
 		cmdKey = "gui"
 	}
 	return &operator{
-		url:      strings.TrimRight(url, "/") + "/",
+		url:      url,
 		absolute: absolute,
 		cmdKey:   cmdKey,
 		scale:    scale,
@@ -66,7 +67,7 @@ const (
 // post sends one command body and waits for the answer, which is what paces the
 // next one — the same ordering rule the web pages follow.
 func (o *operator) post(body string) error {
-	if o.url == "/" {
+	if o.url == "" {
 		return errors.New("no output address is set")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

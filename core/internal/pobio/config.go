@@ -93,6 +93,7 @@ type HardwareInput struct {
 // HardwareOutput is the board: pico-hid's HTTP API, which the Pob server speaks
 // too, so the same address can also be another Pob.
 type HardwareOutput struct {
+	// URL is the board's address; commands go to /api/control under it.
 	URL string `json:"url"`
 	// CmdKey is what Pob's "cmd" modifier is sent as — "gui" for a Mac behind
 	// the board (the key beside the space bar), "ctrl" for Windows or Linux.
@@ -237,12 +238,15 @@ func (c Config) Validate() error {
 	}
 }
 
-// pobBase reduces whatever address of a Pob was typed or pasted to the
-// server's root — "http://192.168.1.41:8033" — which is what its API paths are
+// controlPath is where a Pob and a board both take commands.
+const controlPath = "/api/control"
+
+// serverBase reduces whatever address of a Pob or a board was typed or pasted
+// to the server's root — "http://192.168.1.41:8033" — which is what its API paths are
 // appended to. Anything after the port is dropped: a page's address copied out
-// of a browser (/view), an API path, or the /pb-xxxx an older Pob's address
+// of a browser (/view, /control), an API path, or the /pb-xxxx an older Pob's address
 // ended in, which a saved io.json may still carry.
-func pobBase(raw string) string {
+func serverBase(raw string) string {
 	raw = strings.TrimSpace(raw)
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {

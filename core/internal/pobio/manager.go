@@ -239,7 +239,7 @@ func (m *Manager) apply(cfg Config, save bool) error {
 		return nil
 	case ModePob:
 		src = openPob(cfg.Pob.URL)
-		op = newOperator(pobBase(cfg.Pob.URL)+"/api/control", true, cfg.Hardware.Output.CmdKey, 1)
+		op = newOperator(serverBase(cfg.Pob.URL)+controlPath, true, cfg.Hardware.Output.CmdKey, 1)
 		m.logf("IO: pob %s", cfg.Pob.URL)
 	case ModeHardware:
 		in := cfg.Hardware.Input
@@ -264,7 +264,11 @@ func (m *Manager) apply(cfg Config, save bool) error {
 			src = openURL(in)
 		}
 		out := cfg.Hardware.Output
-		op = newOperator(out.URL, false, out.CmdKey, out.MouseScale)
+		control := "" // no board: the frame is watched and nothing is sent
+		if out.URL != "" {
+			control = serverBase(out.URL) + controlPath
+		}
+		op = newOperator(control, false, out.CmdKey, out.MouseScale)
 		m.logf("IO: hardware %s → %s", src.Describe(), out.URL)
 	}
 	op.setBounds(cfg.Hardware.Input.Screen[0], cfg.Hardware.Input.Screen[1])
@@ -474,7 +478,7 @@ func (m *Manager) Probe(target string) (map[string]any, error) {
 	if err := checkURL(target); err != nil {
 		return nil, err
 	}
-	target = pobBase(target)
+	target = serverBase(target)
 	resp, err := m.client.Get(target + "/api/status")
 	if err != nil {
 		return nil, err

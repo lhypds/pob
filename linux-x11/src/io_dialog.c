@@ -24,11 +24,11 @@ typedef struct {
     GtkWidget *pob_url, *probe_btn;
 
     GtkWidget *kind_btn[2];
-    GtkWidget *device_row, *device_combo, *list_btn;
+    GtkWidget *device_row, *device_combo, *refresh_btn;
     GtkWidget *camera_row, *size, *fps;
     GtkWidget *url_row, *in_url;
     GtkWidget *screen_w, *screen_h;
-    GtkWidget *out_url, *cmd_combo, *mouse_scale;
+    GtkWidget *out_url, *scan_btn, *cmd_combo, *mouse_scale;
 
     GtkWidget *cal_status;
     GtkWidget *raw_area, *out_area, *out_caption;
@@ -57,6 +57,9 @@ typedef struct {
     gchar *raw_empty, *out_empty;
     int dragging;
     gboolean loaded, raw_busy, out_busy;
+    // Whether the cameras have been asked for, which happens by itself once in
+    // the life of the dialog; after that it is the Refresh button's.
+    gboolean listed;
     guint timer;
     guint gen;
 } IODialog;
@@ -224,7 +227,7 @@ static void set_device(const char *id) {
 
 static void on_devices(JsonObject *reply, const char *error, gpointer data) {
     if (!alive(data)) return;
-    gtk_widget_set_sensitive(D->list_btn, TRUE);
+    gtk_widget_set_sensitive(D->refresh_btn, TRUE);
     if (error) {
         gchar *msg = g_strdup_printf("Cannot list cameras: %s", error);
         say(msg, TRUE);
@@ -252,12 +255,19 @@ static void on_devices(JsonObject *reply, const char *error, gpointer data) {
 }
 
 static void load_devices(void) {
-    gtk_widget_set_sensitive(D->list_btn, FALSE);
+    D->listed = TRUE;
+    gtk_widget_set_sensitive(D->refresh_btn, FALSE);
     core_bridge_io_request("devices", NULL, on_devices, GUINT_TO_POINTER(D->gen));
 }
 
-static void on_list_clicked(GtkButton *b, gpointer d) {
+// Fills the camera list the first time it is on show.
+static void list_devices_once(void) {
+    if (D->loaded && previewing() && !D->listed) load_devices();
+}
+
+static void on_refresh_clicked(GtkButton *b, gpointer d) {
     (void)b; (void)d;
+    say("", FALSE);
     load_devices();
 }
 
@@ -661,7 +671,6 @@ static void on_set(JsonObject *reply, const char *error, gpointer data) {
     show_state(obj_member(reply, "state"));
     if (!quiet)
         say(applied_is("local") ? "Back to the window." : "Applied — the frame now comes from the remote.", FALSE);
-    if (applied_is("hardware") && D->found_ids->len == 0) load_devices();
     refresh_pictures(NULL);
 }
 
@@ -689,7 +698,7 @@ static void on_config(JsonObject *reply, const char *error, gpointer data) {
     D->loaded = TRUE;
     gtk_dialog_set_response_sensitive(GTK_DIALOG(D->dialog), GTK_RESPONSE_APPLY, TRUE);
     show_state(obj_member(reply, "state"));
-    if (D->mode == 2) load_devices();
+    list_devices_once();
     pick_changed();
     refresh_pictures(NULL);
 }
@@ -717,6 +726,73 @@ static void on_probe_clicked(GtkButton *b, gpointer d) {
     g_free(url);
     gtk_widget_set_sensitive(D->probe_btn, FALSE);
     core_bridge_io_request("probe", params, on_probe, GUINT_TO_POINTER(D->gen));
+}
+
+// ── the board ───────────────────────────────────────────────────────────────
+
+static void pick_board(const char *url, const char *id) {
+    gtk_entry_set_text(GTK_ENTRY(D->out_url), url);
+    gchar *msg = g_strdup_printf("Found %s at %s — Apply to use it.", *id ? id : "a pico-hid board", url);
+    say(msg, FALSE);
+    g_free(msg);
+}
+
+static void on_board_chosen(GtkMenuItem *item, gpointer data) {
+    if (!alive(data)) return;
+    pick_board(g_object_get_data(G_OBJECT(item), "url"), g_object_get_data(G_OBJECT(item), "id"));
+}
+
+// One board is put straight into the field; of several, the user picks.
+static void on_scan(JsonObject *reply, const char *error, gpointer data) {
+    if (!alive(data)) return;
+    gtk_widget_set_sensitive(D->scan_btn, TRUE);
+    gtk_button_set_label(GTK_BUTTON(D->scan_btn), "Scan");
+    if (error) {
+        gchar *msg = g_strdup_printf("Cannot scan the network: %s", error);
+        say(msg, TRUE);
+        g_free(msg);
+        return;
+    }
+    JsonArray *boards = arr_member(reply, "boards");
+    guint count = boards ? json_array_get_length(boards) : 0;
+    if (count == 0) {
+        say("No pico-hid board was found — check it is powered and on this network.", TRUE);
+        return;
+    }
+    if (count == 1) {
+        JsonObject *board = json_array_get_object_element(boards, 0);
+        pick_board(str_member(board, "url", ""), str_member(board, "id", ""));
+        return;
+    }
+    gchar *msg = g_strdup_printf("Found %u boards — pick one.", count);
+    say(msg, FALSE);
+    g_free(msg);
+    // Attached to the button, so it goes when the dialog does.
+    GtkWidget *menu = gtk_menu_new();
+    gtk_menu_attach_to_widget(GTK_MENU(menu), D->scan_btn, NULL);
+    g_signal_connect(menu, "selection-done", G_CALLBACK(gtk_widget_destroy), NULL);
+    for (guint i = 0; i < count; i++) {
+        JsonObject *board = json_array_get_object_element(boards, i);
+        const char *url = str_member(board, "url", "");
+        const char *id = str_member(board, "id", "");
+        gchar *label = *id ? g_strdup_printf("%s — %s", id, url) : g_strdup(url);
+        GtkWidget *item = gtk_menu_item_new_with_label(label);
+        g_free(label);
+        g_object_set_data_full(G_OBJECT(item), "url", g_strdup(url), g_free);
+        g_object_set_data_full(G_OBJECT(item), "id", g_strdup(id), g_free);
+        g_signal_connect(item, "activate", G_CALLBACK(on_board_chosen), data);
+        gtk_menu_shell_append(GTK_MENU_SHELL(menu), item);
+    }
+    gtk_widget_show_all(menu);
+    gtk_menu_popup_at_widget(GTK_MENU(menu), D->scan_btn, GDK_GRAVITY_SOUTH_EAST, GDK_GRAVITY_NORTH_EAST, NULL);
+}
+
+static void on_scan_clicked(GtkButton *b, gpointer d) {
+    (void)b; (void)d;
+    gtk_widget_set_sensitive(D->scan_btn, FALSE);
+    gtk_button_set_label(GTK_BUTTON(D->scan_btn), "Scanning…");
+    say("Looking for a pico-hid board on the local network…", FALSE);
+    core_bridge_io_request("scan", NULL, on_scan, GUINT_TO_POINTER(D->gen));
 }
 
 // ── calibration ─────────────────────────────────────────────────────────────
@@ -826,6 +902,7 @@ static void on_mode_toggled(GtkToggleButton *button, gpointer data) {
     if (!D || !gtk_toggle_button_get_active(button)) return;
     D->mode = GPOINTER_TO_INT(data);
     update_visibility();
+    list_devices_once();
     pick_changed();
 }
 
@@ -833,6 +910,7 @@ static void on_kind_toggled(GtkToggleButton *button, gpointer data) {
     if (!D || !gtk_toggle_button_get_active(button)) return;
     D->kind = GPOINTER_TO_INT(data);
     update_visibility();
+    list_devices_once();
     pick_changed();
 }
 
@@ -1025,9 +1103,10 @@ void io_dialog_show(void) {
     D->device_row = row(D->hw_box, "Camera");
     D->device_combo = gtk_combo_box_text_new();
     gtk_box_pack_start(GTK_BOX(D->device_row), D->device_combo, TRUE, TRUE, 0);
-    D->list_btn = gtk_button_new_with_label("List");
-    g_signal_connect(D->list_btn, "clicked", G_CALLBACK(on_list_clicked), NULL);
-    gtk_box_pack_start(GTK_BOX(D->device_row), D->list_btn, FALSE, FALSE, 0);
+    D->refresh_btn = gtk_button_new_with_label("Refresh");
+    gtk_widget_set_tooltip_text(D->refresh_btn, "Look for cameras again");
+    g_signal_connect(D->refresh_btn, "clicked", G_CALLBACK(on_refresh_clicked), NULL);
+    gtk_box_pack_start(GTK_BOX(D->device_row), D->refresh_btn, FALSE, FALSE, 0);
     set_device("");
     g_signal_connect(D->device_combo, "changed", G_CALLBACK(on_device_changed), NULL);
 
@@ -1047,7 +1126,11 @@ void io_dialog_show(void) {
                        FALSE, FALSE, 0);
 
     r = row(D->hw_box, "Output");
-    D->out_url = entry(r, "http://192.168.1.50/ — the pico-hid board's API", 0, TRUE);
+    D->out_url = entry(r, "http://192.168.1.50 — the pico-hid board's address", 0, TRUE);
+    D->scan_btn = gtk_button_new_with_label("Scan");
+    gtk_widget_set_tooltip_text(D->scan_btn, "Look for pico-hid boards on the local network");
+    g_signal_connect(D->scan_btn, "clicked", G_CALLBACK(on_scan_clicked), NULL);
+    gtk_box_pack_start(GTK_BOX(r), D->scan_btn, FALSE, FALSE, 0);
 
     r = row(D->hw_box, "cmd is");
     D->cmd_combo = gtk_combo_box_text_new();

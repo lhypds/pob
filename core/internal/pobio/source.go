@@ -546,7 +546,7 @@ type pobSource struct {
 }
 
 func openPob(target string) *pobSource {
-	return &pobSource{url: pobBase(target), client: &http.Client{Timeout: 10 * time.Second}}
+	return &pobSource{url: serverBase(target), client: &http.Client{Timeout: 10 * time.Second}}
 }
 
 func (p *pobSource) fetch(ctx context.Context) error {

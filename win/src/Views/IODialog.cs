@@ -52,13 +52,14 @@ public sealed class IODialog : Window
     private readonly RadioButton[] _kindButtons = new RadioButton[2];
     private FrameworkElement _deviceRow = null!, _cameraRow = null!, _urlRow = null!;
     private readonly ComboBox _device = new();
-    private readonly Button _list = new() { Content = "List" };
+    private readonly Button _refresh = new() { Content = "Refresh", ToolTip = "Look for cameras again" };
     private readonly TextBox _size = new() { Width = 110 };
     private readonly TextBox _fps = new() { Width = 60 };
     private readonly TextBox _inUrl = new();
     private readonly TextBox _screenW = new() { Width = 70 };
     private readonly TextBox _screenH = new() { Width = 70 };
     private readonly TextBox _outUrl = new();
+    private readonly Button _scan = new() { Content = "Scan", ToolTip = "Look for pico-hid boards on the local network" };
     private readonly ComboBox _cmdKey = new();
     private readonly TextBox _mouseScale = new() { Width = 50 };
 
@@ -92,6 +93,9 @@ public sealed class IODialog : Window
     private string? _pickKey;
     private const string NoRaw = "Apply to see the camera.";
     private bool _loaded, _rawBusy, _outBusy, _closed;
+    // Whether the cameras have been asked for, which happens by itself once in
+    // the life of the dialog; after that it is the Refresh button's.
+    private bool _listed;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(500) };
 
     // Puts the dialog up, or brings the one already up to the front.
@@ -153,6 +157,7 @@ public sealed class IODialog : Window
         {
             _mode = i;
             UpdateVisibility();
+            ListDevicesOnce();
             PickChanged();
         }, stretch: true));
         root.Children.Add(_hint);
@@ -226,14 +231,19 @@ public sealed class IODialog : Window
         {
             _kind = i;
             UpdateVisibility();
+            ListDevicesOnce();
             PickChanged();
         }, stretch: false)));
 
-        _list.Click += (_, _) => LoadDevices();
+        _refresh.Click += (_, _) =>
+        {
+            Say("");
+            LoadDevices();
+        };
         // The combo is emptied and refilled when the cameras are listed; only
         // where it settles is a pick.
         _device.SelectionChanged += (_, _) => { if (_device.SelectedIndex >= 0) PickChanged(); };
-        _deviceRow = Row("Camera", Fill(_device, _list));
+        _deviceRow = Row("Camera", Fill(_device, _refresh));
         _hwBox.Children.Add(_deviceRow);
         SetDevice("");
 
@@ -249,8 +259,9 @@ public sealed class IODialog : Window
         _hwBox.Children.Add(Row("Screen", Line(_screenW, new TextBlock { Text = "×", Foreground = Dim, VerticalAlignment = VerticalAlignment.Center }, _screenH)));
         _hwBox.Children.Add(Hint("The resolution of the screen the camera is looking at. The straightened frame is rendered at exactly this size, so a pixel in the frame is a pixel on that screen and a move of one is one."));
 
-        _outUrl.ToolTip = "http://192.168.1.50/ — the pico-hid board's API";
-        _hwBox.Children.Add(Row("Output", _outUrl));
+        _outUrl.ToolTip = "http://192.168.1.50 — the pico-hid board's address";
+        _scan.Click += (_, _) => Scan();
+        _hwBox.Children.Add(Row("Output", Fill(_outUrl, _scan)));
 
         _cmdKey.Items.Add("GUI — Command, for a Mac behind the board");
         _cmdKey.Items.Add("CTRL — for Windows or Linux");
@@ -567,13 +578,20 @@ public sealed class IODialog : Window
         _device.SelectedIndex = active;
     }
 
+    // Fills the camera list the first time it is on show.
+    private void ListDevicesOnce()
+    {
+        if (_loaded && Previewing && !_listed) LoadDevices();
+    }
+
     private void LoadDevices()
     {
-        _list.IsEnabled = false;
+        _listed = true;
+        _refresh.IsEnabled = false;
         CoreBridge.IoRequest("devices", null, (reply, error) =>
         {
             if (_closed) return;
-            _list.IsEnabled = true;
+            _refresh.IsEnabled = true;
             if (error != null)
             {
                 Say("Cannot list cameras: " + error, true);
@@ -688,7 +706,7 @@ public sealed class IODialog : Window
         _loaded = true;
         _apply.IsEnabled = true;
         ShowState(Obj(reply, "state"));
-        if (_mode == 2) LoadDevices();
+        ListDevicesOnce();
         PickChanged();
         RefreshPictures();
     }
@@ -720,7 +738,6 @@ public sealed class IODialog : Window
             ShowState(Obj(reply, "state"));
             if (!quiet)
                 Say(_applied == "local" ? "Back to the window." : "Applied — the frame now comes from the remote.");
-            if (_applied == "hardware" && _found.Count == 0) LoadDevices();
             RefreshPictures();
         });
     }
@@ -769,6 +786,60 @@ public sealed class IODialog : Window
             }
             Say($"Found {Str(reply, "instance", "a Pob")} at {Str(reply, "url")}.");
         });
+    }
+
+    // ── the board ───────────────────────────────────────────────────────────
+
+    // Looks for pico-hid boards on the local network. One is put straight into
+    // the field; of several, the user picks.
+    private void Scan()
+    {
+        _scan.IsEnabled = false;
+        _scan.Content = "Scanning…";
+        Say("Looking for a pico-hid board on the local network…");
+        CoreBridge.IoRequest("scan", null, (reply, error) =>
+        {
+            if (_closed) return;
+            _scan.IsEnabled = true;
+            _scan.Content = "Scan";
+            if (error != null)
+            {
+                Say("Cannot scan the network: " + error, true);
+                return;
+            }
+            var boards = new List<(string Url, string Id)>();
+            if (reply is JsonElement r && r.TryGetProperty("boards", out JsonElement list) &&
+                list.ValueKind == JsonValueKind.Array)
+            {
+                foreach (JsonElement board in list.EnumerateArray())
+                    boards.Add((Str(board, "url"), Str(board, "id")));
+            }
+            if (boards.Count == 0)
+            {
+                Say("No pico-hid board was found — check it is powered and on this network.", true);
+                return;
+            }
+            if (boards.Count == 1)
+            {
+                PickBoard(boards[0].Url, boards[0].Id);
+                return;
+            }
+            Say($"Found {boards.Count} boards — pick one.");
+            var menu = new ContextMenu { PlacementTarget = _scan, Placement = PlacementMode.Bottom };
+            foreach ((string url, string id) in boards)
+            {
+                var item = new MenuItem { Header = id.Length > 0 ? $"{id} — {url}" : url };
+                item.Click += (_, _) => PickBoard(url, id);
+                menu.Items.Add(item);
+            }
+            menu.IsOpen = true;
+        });
+    }
+
+    private void PickBoard(string url, string id)
+    {
+        _outUrl.Text = url;
+        Say($"Found {(id.Length > 0 ? id : "a pico-hid board")} at {url} — Apply to use it.");
     }
 
     // ── calibration ─────────────────────────────────────────────────────────

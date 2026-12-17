@@ -97,8 +97,8 @@ so the address can be typed from memory.
 Commands
 --------
 
-The commands are the pico-hid board's, body for body — a client of the board
-needs only its address changed to `/api/control`. One command per request body:
+The commands are the pico-hid board's, body for body and at the same path — a
+client of the board needs only its address changed. One command per request body:
 
 | Command | Form | Description |
 |---------|------|-------------|

@@ -357,7 +357,7 @@ func TestValidate(t *testing.T) {
 
 // Whatever address of a Pob was pasted — a page's, an API path, or the
 // /pb-xxxx an older one ended in — comes down to the server's root.
-func TestPobBase(t *testing.T) {
+func TestServerBase(t *testing.T) {
 	for raw, want := range map[string]string{
 		"http://10.0.0.2:8033":            "http://10.0.0.2:8033",
 		"http://10.0.0.2:8033/":           "http://10.0.0.2:8033",
@@ -366,8 +366,8 @@ func TestPobBase(t *testing.T) {
 		"http://10.0.0.2:8033/api/screen": "http://10.0.0.2:8033",
 		" https://desk.local/pb-a703/ ":   "https://desk.local",
 	} {
-		if got := pobBase(raw); got != want {
-			t.Errorf("pobBase(%q) = %q, want %q", raw, got, want)
+		if got := serverBase(raw); got != want {
+			t.Errorf("serverBase(%q) = %q, want %q", raw, got, want)
 		}
 	}
 }
