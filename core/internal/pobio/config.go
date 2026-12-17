@@ -32,6 +32,18 @@ const (
 	InputURL    = "url"    // a picture on the network: a snapshot URL refetched, or an MJPEG stream
 )
 
+// How the board moves the pointer, for ModeHardware.
+const (
+	// MouseAbsolute puts the pointer at a position with MOVE_TO: a click on the
+	// picture lands where it was made. The board needs MOUSE_ABSOLUTE on, for
+	// the same screen size as the frame.
+	MouseAbsolute = "absolute"
+	// MouseRelative moves it by so much, the way any USB mouse does, and the
+	// window is a touchpad for it: no setting on the board, but where the
+	// pointer is is only known from the picture.
+	MouseRelative = "relative"
+)
+
 // Point is a position in some picture's pixels, or normalised to 0–1 of it
 // when it is one of a Config's corners.
 type Point struct {
@@ -99,7 +111,10 @@ type HardwareOutput struct {
 	// CmdKey is what Pob's "cmd" modifier is sent as — "gui" for a Mac behind
 	// the board (the key beside the space bar), "ctrl" for Windows or Linux.
 	// The board does not know what it is plugged into, and neither does Pob.
+	// Set in io.json only: the dialog does not show it.
 	CmdKey string `json:"cmd_key"`
+	// Mouse is MouseAbsolute or MouseRelative.
+	Mouse string `json:"mouse"`
 }
 
 // Defaults is what an instance has before anything is set: local, with the
@@ -113,7 +128,7 @@ func Defaults() Config {
 				Kind:    InputWebcam,
 				Corners: [4]Point{{0.1, 0.1}, {0.9, 0.1}, {0.9, 0.9}, {0.1, 0.9}},
 			},
-			Output: HardwareOutput{CmdKey: "gui"},
+			Output: HardwareOutput{CmdKey: "gui", Mouse: MouseAbsolute},
 		},
 	}
 }
@@ -181,6 +196,10 @@ func (c *Config) normalize() {
 	if out.CmdKey == "" {
 		out.CmdKey = "gui"
 	}
+	out.Mouse = strings.ToLower(strings.TrimSpace(out.Mouse))
+	if out.Mouse == "" {
+		out.Mouse = MouseAbsolute
+	}
 }
 
 // Validate says what is wrong with a config before anything is started from
@@ -227,6 +246,9 @@ func (c Config) Validate() error {
 		}
 		if ck := c.Hardware.Output.CmdKey; ck != "gui" && ck != "ctrl" {
 			return fmt.Errorf("cmd_key is %q: gui or ctrl", ck)
+		}
+		if m := c.Hardware.Output.Mouse; m != MouseAbsolute && m != MouseRelative {
+			return fmt.Errorf("mouse is %q: absolute or relative", m)
 		}
 		return nil
 	default:

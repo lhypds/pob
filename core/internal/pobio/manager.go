@@ -70,6 +70,9 @@ type State struct {
 	Width  int    `json:"width"`
 	Height int    `json:"height"`
 	Cursor [2]int `json:"cursor"`
+	// Mouse is how the target's pointer is moved: MouseRelative makes the
+	// window a touchpad for it, rather than a picture to click on.
+	Mouse string `json:"mouse"`
 }
 
 // New loads <dir>/io.json and starts whatever it names.
@@ -115,7 +118,10 @@ func (m *Manager) State() State {
 }
 
 func (m *Manager) stateLocked() State {
-	st := State{Mode: m.cfg.Mode, Width: m.w, Height: m.h, Error: m.err}
+	st := State{Mode: m.cfg.Mode, Width: m.w, Height: m.h, Error: m.err, Mouse: MouseAbsolute}
+	if m.cfg.Mode == ModeHardware {
+		st.Mouse = m.cfg.Hardware.Output.Mouse
+	}
 	if st.Error == "" && m.op != nil {
 		// A board that refuses to be positioned is the mode's trouble too, and
 		// a working frame does not clear it.
@@ -246,7 +252,7 @@ func (m *Manager) apply(cfg Config, save bool) error {
 		return nil
 	case ModePob:
 		src = openPob(cfg.Pob.URL)
-		op = newOperator(serverBase(cfg.Pob.URL), true, cfg.Hardware.Output.CmdKey)
+		op = newOperator(serverBase(cfg.Pob.URL), true, cfg.Hardware.Output.CmdKey, false)
 		m.logf("IO: pob %s", cfg.Pob.URL)
 	case ModeHardware:
 		in := cfg.Hardware.Input
@@ -275,7 +281,7 @@ func (m *Manager) apply(cfg Config, save bool) error {
 		if out.URL != "" {
 			base = serverBase(out.URL)
 		}
-		op = newOperator(base, false, out.CmdKey)
+		op = newOperator(base, false, out.CmdKey, out.Mouse == MouseRelative)
 		m.logf("IO: hardware %s → %s", src.Describe(), out.URL)
 	}
 	op.setBounds(cfg.Hardware.Input.Screen[0], cfg.Hardware.Input.Screen[1])
@@ -349,8 +355,10 @@ func (m *Manager) frame(ctx context.Context) (*image.RGBA, error) {
 
 // --- bridge.IO ----------------------------------------------------------------
 
-// CaptureShot is the remote frame to order: cropped, shrunk, the cursor drawn
-// in and encoded, the way the shell does it for the window's own capture.
+// CaptureShot is the remote frame to order: cropped, shrunk and encoded, the
+// way the shell does it for the window's own capture. No cursor is drawn in:
+// another Pob draws its own into its frame, and a camera sees the real one on
+// the screen it is pointed at.
 func (m *Manager) CaptureShot(opts bridge.ShotOptions) (bridge.Shot, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
@@ -358,15 +366,26 @@ func (m *Manager) CaptureShot(opts bridge.ShotOptions) (bridge.Shot, error) {
 	if err != nil {
 		return bridge.Shot{}, err
 	}
-	_, op := m.current()
-	var cursor *Point
-	if opts.WithCursor && op != nil && !op.pob {
-		// Another Pob draws its own cursor into its frame — the position this
-		// side moved it to — so drawing one here would be two of them.
-		x, y := op.position()
-		cursor = &Point{float64(x), float64(y)}
+	return Encode(img, opts, nil)
+}
+
+// Press and Release hold the button down and let it go where the pointer is —
+// the window's touchpad, dragging. Not on the bridge: nothing else drags in
+// halves.
+func (m *Manager) Press() error {
+	op, err := m.needOp()
+	if err != nil {
+		return err
 	}
-	return Encode(img, opts, cursor)
+	return op.press()
+}
+
+func (m *Manager) Release() error {
+	op, err := m.needOp()
+	if err != nil {
+		return err
+	}
+	return op.release()
 }
 
 // Encode is the picture as it goes on the wire, and the sizes a client needs

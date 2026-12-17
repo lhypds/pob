@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"sync"
 	"time"
 
@@ -28,6 +29,19 @@ type ioShell struct {
 	io  *pobio.Manager
 	rec macroRecorder
 
+	// What the window asked for and has not been carried out yet, in order.
+	// One goroutine works through it: each io.input arrives on its own, and a
+	// click must not overtake the move that came before it.
+	inMu      sync.Mutex
+	inbox     []map[string]any
+	inWorking bool
+	// While recording, touchpad moves are written as one move() when
+	// something else happens rather than one line per event, and a touchpad
+	// drag as one drag() when it is let go.
+	recMoveX, recMoveY int
+	recDragging        bool
+	recDragX, recDragY int
+
 	mu       sync.Mutex
 	watching bool
 	maxWidth int
@@ -46,6 +60,7 @@ func stateMap(st pobio.State) map[string]any {
 		"width":  st.Width,
 		"height": st.Height,
 		"cursor": []int{st.Cursor[0], st.Cursor[1]},
+		"mouse":  st.Mouse,
 	}
 }
 
@@ -113,14 +128,68 @@ func (s *ioShell) loop(stop chan struct{}) {
 	}
 }
 
-// input carries out one action the user took on the picture in the window.
+// input queues one action the user took in the window, to be carried out in
+// the order they were taken. The touchpad sends a move per mouse event, far more
+// than a board takes, so moves still waiting are added together.
 func (s *ioShell) input(params map[string]any) {
+	s.inMu.Lock()
+	defer s.inMu.Unlock()
+	if params["action"] == "move_by" && len(s.inbox) > 0 {
+		if last := s.inbox[len(s.inbox)-1]; last["action"] == "move_by" {
+			for _, k := range []string{"dx", "dy"} {
+				a, _ := last[k].(float64)
+				b, _ := params[k].(float64)
+				last[k] = a + b
+			}
+			return
+		}
+	}
+	s.inbox = append(s.inbox, params)
+	if !s.inWorking {
+		s.inWorking = true
+		go s.work()
+	}
+}
+
+func (s *ioShell) work() {
+	for {
+		s.inMu.Lock()
+		if len(s.inbox) == 0 {
+			s.inWorking = false
+			s.inMu.Unlock()
+			return
+		}
+		params := s.inbox[0]
+		s.inbox = s.inbox[1:]
+		s.inMu.Unlock()
+		s.carryOut(params)
+	}
+}
+
+// carryOut does one action the user took in the window: on the picture, or —
+// with a relative mouse — on the window as a touchpad.
+func (s *ioShell) carryOut(params map[string]any) {
 	action, _ := params["action"].(string)
 	num := func(key string) float64 { v, _ := params[key].(float64); return v }
-	record := func(format string, args ...any) {
-		if s.rec.Recording() {
+	recording := s.rec.Recording()
+	write := func(format string, args ...any) {
+		if recording {
 			s.rec.AppendToMacro(fmt.Sprintf(format, args...))
 		}
+	}
+	// Trackpad moves still owed to the macro go in before anything else does.
+	flushMove := func() {
+		if s.recMoveX != 0 || s.recMoveY != 0 {
+			write("move(%d, %d)", s.recMoveX, s.recMoveY)
+		}
+		s.recMoveX, s.recMoveY = 0, 0
+	}
+	record := func(format string, args ...any) {
+		flushMove()
+		write(format, args...)
+	}
+	if !recording {
+		s.recMoveX, s.recMoveY, s.recDragging = 0, 0, false
 	}
 	// A move written down is relative, the way replay understands one.
 	moveTo := func(x, y float64) error {
@@ -139,6 +208,35 @@ func (s *ioShell) input(params map[string]any) {
 	}
 	var err error
 	switch action {
+	case "move_by":
+		dx, dy := int(math.Round(num("dx"))), int(math.Round(num("dy")))
+		if dx == 0 && dy == 0 {
+			return
+		}
+		if _, err = s.br.MoveCursor(float64(dx), float64(dy)); err == nil {
+			if s.recDragging {
+				s.recDragX += dx
+				s.recDragY += dy
+			} else {
+				s.recMoveX += dx
+				s.recMoveY += dy
+			}
+		}
+	case "press":
+		flushMove()
+		if err = s.io.Press(); err == nil {
+			s.recDragging, s.recDragX, s.recDragY = true, 0, 0
+		}
+	case "release":
+		err = s.io.Release()
+		if s.recDragging {
+			s.recDragging = false
+			if s.recDragX != 0 || s.recDragY != 0 {
+				record("drag(%d, %d)", s.recDragX, s.recDragY)
+			} else {
+				record("click()")
+			}
+		}
 	case "move_to":
 		err = moveTo(num("x"), num("y"))
 	case "click", "right_click", "double_click":
@@ -155,6 +253,9 @@ func (s *ioShell) input(params map[string]any) {
 			_, err = s.br.RightClick()
 			record("rightClick()")
 		case "double_click":
+			// After a touchpad press it completes a double-tap: the press
+			// was half of the double-click, not the start of a drag.
+			s.recDragging = false
 			_, err = s.br.DoubleClick()
 			record("doubleClick()")
 		}

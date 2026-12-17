@@ -33,15 +33,16 @@ struct IOSettingsView: View {
             // No scrolling: the sheet is as tall as the mode it is showing
             // needs, the hardware one included.
             VStack(alignment: .leading, spacing: 14) {
-                Picker("", selection: $model.mode) {
-                    Text("Local").tag("local")
-                    Text("Pob").tag("pob")
-                    Text("Hardware").tag("hardware")
+                HStack(spacing: 8) {
+                    Picker("", selection: $model.mode) {
+                        Text("Local").tag("local")
+                        Text("Pob").tag("pob")
+                        Text("Hardware").tag("hardware")
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    HelpButton(text: IOSettingsModel.hints[model.mode] ?? "")
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-
-                hint(IOSettingsModel.hints[model.mode] ?? "")
 
                 if model.mode == "pob" { pobSection }
                 if model.mode == "hardware" {
@@ -62,8 +63,10 @@ struct IOSettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
                 Spacer(minLength: 8)
-                Button("Close") { dismiss() }
+                Button("Close") { model.close { dismiss() } }
                     .keyboardShortcut(.cancelAction)
+                    .disabled(model.busy)
+                    .help("Close, putting back what was applied on its own — a corner dropped or nudged, a lens slider — since the last Apply")
                 Button("Apply") { model.apply() }
                     .keyboardShortcut(.defaultAction)
                     .disabled(model.busy || !model.loaded)
@@ -94,8 +97,8 @@ struct IOSettingsView: View {
                     .font(.system(size: 12, design: .monospaced))
                 Button("Check") { model.probe() }
                     .disabled(model.probing || model.pobURL.trimmingCharacters(in: .whitespaces).isEmpty)
+                HelpButton(text: "The other machine's instance address — what its toolbar badge copies and `pob status` prints. Its frame is read from there and every click and key is sent there.")
             }
-            hint("The other machine's instance address — what its toolbar badge copies and `pob status` prints. Its frame is read from there and every click and key is sent there.")
         }
     }
 
@@ -149,9 +152,9 @@ struct IOSettingsView: View {
                 TextField("1080", text: $model.screenHeight)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 80)
+                HelpButton(text: "Required: the resolution of the screen the camera is looking at. The straightened frame is rendered at exactly this size, so a pixel in the frame is a pixel on that screen, and the board puts the pointer in those pixels — its SCREEN_WIDTH and SCREEN_HEIGHT must be the same.")
                 Spacer()
             }
-            hint("Required: the resolution of the screen the camera is looking at. The straightened frame is rendered at exactly this size, so a pixel in the frame is a pixel on that screen, and the board puts the pointer in those pixels — its SCREEN_WIDTH and SCREEN_HEIGHT must be the same.")
             row("Output") {
                 BoardField(placeholder: "http://192.168.1.50 — the pico-hid board's address",
                            boards: model.boards, url: $model.outputURL)
@@ -159,14 +162,17 @@ struct IOSettingsView: View {
                     .disabled(model.scanning)
                     .help("Look for pico-hid boards on the local network")
             }
-            row("cmd is") {
-                Picker("", selection: $model.cmdKey) {
-                    Text("GUI — Command, for a Mac behind the board").tag("gui")
-                    Text("CTRL — for Windows or Linux").tag("ctrl")
+            row("Mouse") {
+                Picker("", selection: $model.mouse) {
+                    Text("Absolute").tag("absolute")
+                    Text("Relative").tag("relative")
                 }
+                .pickerStyle(.segmented)
                 .labelsHidden()
+                .frame(width: 220)
+                HelpButton(text: IOSettingsModel.mouseHints[model.mouse] ?? "")
+                Spacer()
             }
-            hint("The board is a USB mouse and keyboard to the machine it is plugged into, and puts the pointer at the point it is sent. It needs MOUSE_ABSOLUTE=1, and the Screen above as SCREEN_WIDTH and SCREEN_HEIGHT, in its settings.toml.")
         }
     }
 
@@ -176,6 +182,7 @@ struct IOSettingsView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 Text("Calibration").font(.subheadline.weight(.semibold))
+                HelpButton(text: "Put the four corners on the four corners of the screen in the camera's picture — top-left, top-right, bottom-right, bottom-left — and the picture on the right is what the agent sees. Drag a corner to move it, or click it and use the arrows to nudge it a camera pixel at a time; hold an arrow to keep going. A wide lens bows the screen's edges outward; a little negative k1 bows them back. Auto-detect finds the brightest large region, which is nearly always the screen, and is a start to nudge.")
                 Text(model.calibrationStatus)
                     .font(.system(size: 11))
                     .foregroundColor(model.calibrationIsError ? .red : .secondary)
@@ -185,7 +192,7 @@ struct IOSettingsView: View {
             HStack(alignment: .top, spacing: 12) {
                 picture(caption: "camera — drag the corners onto the screen's", empty: model.rawEmpty) {
                     if let raw = model.rawImage {
-                        CornerEditor(image: raw, corners: $model.corners) { model.cornersDropped() }
+                        CornerEditor(image: raw, corners: $model.corners, selected: $model.selectedCorner) { model.cornersDropped() }
                     }
                 }
                 picture(caption: bridge.ioFrameSource.width > 0 && model.appliedMode == "hardware"
@@ -204,15 +211,29 @@ struct IOSettingsView: View {
                     .disabled(model.detecting)
                 Button("Reset") { model.resetCorners() }
                 Spacer()
+                Text(model.selectedCorner.map { "\(CornerEditor.labels[$0]) —" } ?? "click a corner to nudge it")
+                    .font(.system(size: 11))
+                    .foregroundColor(.secondary)
+                HStack(spacing: 2) {
+                    NudgeButton(symbol: "arrow.left") { model.nudge(-1, 0) }
+                    NudgeButton(symbol: "arrow.up") { model.nudge(0, -1) }
+                    NudgeButton(symbol: "arrow.down") { model.nudge(0, 1) }
+                    NudgeButton(symbol: "arrow.right") { model.nudge(1, 0) }
+                }
+                .disabled(model.selectedCorner == nil || model.rawImage == nil)
             }
-            row("Lens k1") { lensSlider($model.k1) }
-            row("Lens k2") { lensSlider($model.k2) }
-            hint("Put the four corners on the four corners of the screen in the camera's picture — top-left, top-right, bottom-right, bottom-left — and the picture on the right is what the agent sees. A wide lens bows the screen's edges outward; a little negative k1 bows them back. Auto-detect finds the brightest large region, which is nearly always the screen, and is a start to nudge.")
+            row("Lens") {
+                HStack(spacing: 14) {
+                    lensSlider("k1", $model.k1)
+                    lensSlider("k2", $model.k2)
+                }
+            }
         }
     }
 
-    private func lensSlider(_ value: Binding<Double>) -> some View {
-        HStack {
+    private func lensSlider(_ name: String, _ value: Binding<Double>) -> some View {
+        HStack(spacing: 6) {
+            Text(name).foregroundStyle(.secondary)
             Slider(value: value, in: -0.5 ... 0.5, step: 0.005) { editing in
                 if !editing { model.lensDropped() }
             }
@@ -235,6 +256,9 @@ struct IOSettingsView: View {
                         .foregroundColor(.white.opacity(0.8))
                         .multilineTextAlignment(.center)
                         .padding(8)
+                        // A note over a picture still up must not take
+                        // the presses meant for the corners under it.
+                        .allowsHitTesting(false)
                 }
             }
             .aspectRatio(16.0 / 10.0, contentMode: .fit)
@@ -256,11 +280,66 @@ struct IOSettingsView: View {
         }
     }
 
-    private func hint(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 11))
-            .foregroundColor(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+}
+
+/// A ? in a circle: the help for whatever it sits beside, in a popover when
+/// clicked, so the form itself is only the form.
+private struct HelpButton: View {
+    let text: String
+    @State private var shown = false
+
+    var body: some View {
+        Button { shown.toggle() } label: {
+            Image(systemName: "questionmark.circle")
+                .foregroundColor(.secondary)
+        }
+        .buttonStyle(.borderless)
+        .help("What is this?")
+        .popover(isPresented: $shown, arrowEdge: .bottom) {
+            Text(text)
+                .font(.system(size: 12))
+                .frame(width: 320, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(12)
+        }
+    }
+}
+
+/// One of the calibration's arrows: a step when pressed, and more while it is
+/// held, the way a key repeats.
+private struct NudgeButton: View {
+    let symbol: String
+    let step: () -> Void
+    @Environment(\.isEnabled) private var enabled
+    @State private var timer: Timer?
+    @State private var pressed = false
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 11, weight: .semibold))
+            .frame(width: 26, height: 22)
+            .background(RoundedRectangle(cornerRadius: 5).fill(Color.primary.opacity(pressed ? 0.2 : 0.08)))
+            .foregroundColor(enabled ? .primary : .secondary.opacity(0.5))
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { _ in
+                        guard enabled, !pressed else { return }
+                        pressed = true
+                        step()
+                        // A pause before repeating, as a key has, so one click
+                        // is one step.
+                        timer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { _ in
+                            timer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { _ in step() }
+                        }
+                    }
+                    .onEnded { _ in
+                        pressed = false
+                        timer?.invalidate()
+                        timer = nil
+                    }
+            )
+            .onDisappear { timer?.invalidate() }
     }
 }
 
@@ -329,71 +408,102 @@ private struct BoardField: NSViewRepresentable {
 /// the nearest corner within reach, a drag moves it, and letting go reports
 /// the drop — which applies on its own, so the straightened picture beside it
 /// shows the result as it is made.
+///
+/// It fills the whole black box the picture sits in, not just the picture:
+/// a corner may lie a little past the picture's edge, or in the bars a
+/// picture of another shape leaves, and is still drawn there, so it has to be
+/// pressable there too.
 private struct CornerEditor: View {
     let image: CGImage
     @Binding var corners: [CGPoint]
+    /// The corner the arrows nudge: the one last clicked or dragged.
+    @Binding var selected: Int?
     let onDrop: () -> Void
 
+    /// The corner the press took, if it took one.
     @State private var dragging: Int? = nil
+    /// Where the press was from the corner it took, so a click on a handle
+    /// selects it without moving it.
+    @State private var grab = CGSize.zero
+    /// True while a press is down. SwiftUI puts it back by itself when the
+    /// gesture ends or is cancelled — a cancelled drag never reaches
+    /// onEnded, and a `dragging` left over from one hid its handle and sent
+    /// the next press to the wrong corner.
+    @GestureState private var pressing = false
 
     private static let handle: CGFloat = 9
-    private static let labels = ["TL", "TR", "BR", "BL"]
+    static let labels = ["TL", "TR", "BR", "BL"]
 
     var body: some View {
-        Image(decorative: image, scale: 1)
-            .resizable()
-            .aspectRatio(contentMode: .fit)
-            .overlay(
-                GeometryReader { geo in
-                    let size = geo.size
-                    let points = corners.map { CGPoint(x: $0.x * size.width, y: $0.y * size.height) }
-                    ZStack {
-                        // The quad: white over black so it reads on any picture.
-                        quad(points).stroke(Color.black.opacity(0.7), lineWidth: 3)
-                        quad(points).stroke(Color.white, lineWidth: 1.5)
-                        ForEach(0 ..< points.count, id: \.self) { i in
-                            ZStack {
-                                Circle().fill(Color.white.opacity(0.9))
-                                Circle().stroke(Color.black, lineWidth: 1.5)
-                                Text(Self.labels[i])
-                                    .font(.system(size: 8, weight: .semibold))
-                                    .foregroundColor(.black)
-                            }
-                            .frame(width: Self.handle * 2, height: Self.handle * 2)
-                            .position(points[i])
-                        }
+        GeometryReader { geo in
+            let frame = Self.fitted(CGSize(width: image.width, height: image.height), in: geo.size)
+            let points = corners.map { CGPoint(x: frame.minX + $0.x * frame.width, y: frame.minY + $0.y * frame.height) }
+            ZStack {
+                Image(decorative: image, scale: 1)
+                    .resizable()
+                    .frame(width: frame.width, height: frame.height)
+                    .position(x: frame.midX, y: frame.midY)
+                // The quad: white over black so it reads on any picture.
+                quad(points).stroke(Color.black.opacity(0.7), lineWidth: 3)
+                quad(points).stroke(Color.white, lineWidth: 1.5)
+                // The corner being dragged shows none: the handle would sit
+                // on the very corner it is put on.
+                ForEach(0 ..< points.count, id: \.self) { i in
+                    if !(pressing && i == dragging) { ZStack {
+                        Circle().fill(i == selected ? Color.accentColor : Color.white.opacity(0.9))
+                        Circle().stroke(i == selected ? Color.white : Color.black, lineWidth: 1.5)
+                        Text(Self.labels[i])
+                            .font(.system(size: 8, weight: .semibold))
+                            .foregroundColor(i == selected ? .white : .black)
                     }
-                    .contentShape(Rectangle())
-                    .gesture(
-                        DragGesture(minimumDistance: 0)
-                            .onChanged { value in
-                                if dragging == nil {
-                                    let start = value.startLocation
-                                    let nearest = points.enumerated().min { a, b in
-                                        hypot(a.element.x - start.x, a.element.y - start.y) < hypot(b.element.x - start.x, b.element.y - start.y)
-                                    }
-                                    guard let nearest,
-                                          hypot(nearest.element.x - start.x, nearest.element.y - start.y) <= Self.handle * 2.5 else { return }
-                                    dragging = nearest.offset
-                                }
-                                guard let index = dragging, size.width > 0, size.height > 0 else { return }
-                                // A little past the picture's edge is allowed: a
-                                // screen corner the camera just misses is still
-                                // a corner.
-                                corners[index] = CGPoint(
-                                    x: min(1.2, max(-0.2, value.location.x / size.width)),
-                                    y: min(1.2, max(-0.2, value.location.y / size.height))
-                                )
-                            }
-                            .onEnded { _ in
-                                if dragging != nil {
-                                    dragging = nil
-                                    onDrop()
-                                }
-                            }
-                    )
+                    .frame(width: Self.handle * 2, height: Self.handle * 2)
+                    .position(points[i]) }
                 }
-            )
+            }
+            // Drawn, not touched: the presses go to the layer over it, which
+            // takes the label's as readily as the ring's.
+            .allowsHitTesting(false)
+            .overlay(Color.clear.contentShape(Rectangle()).gesture(
+                DragGesture(minimumDistance: 0)
+                    .updating($pressing) { _, state, _ in state = true }
+                    .onChanged { value in
+                        if dragging == nil {
+                            let start = value.startLocation
+                            let nearest = points.enumerated().min { a, b in
+                                hypot(a.element.x - start.x, a.element.y - start.y) < hypot(b.element.x - start.x, b.element.y - start.y)
+                            }
+                            guard let nearest,
+                                  hypot(nearest.element.x - start.x, nearest.element.y - start.y) <= Self.handle * 2.5 else { return }
+                            dragging = nearest.offset
+                            selected = nearest.offset
+                            grab = CGSize(width: nearest.element.x - start.x, height: nearest.element.y - start.y)
+                        }
+                        guard let index = dragging, frame.width > 0, frame.height > 0 else { return }
+                        // A little past the picture's edge is allowed: a
+                        // screen corner the camera just misses is still a
+                        // corner.
+                        corners[index] = CGPoint(
+                            x: min(1.2, max(-0.2, (value.location.x + grab.width - frame.minX) / frame.width)),
+                            y: min(1.2, max(-0.2, (value.location.y + grab.height - frame.minY) / frame.height))
+                        )
+                    }
+            ))
+            // Ended or cancelled, the press is over either way: the corner
+            // it took is let go, and a drop it made is applied.
+            .onChange(of: pressing) { down in
+                guard !down, dragging != nil else { return }
+                dragging = nil
+                onDrop()
+            }
+        }
+    }
+
+    /// Where a picture of `size` sits when fitted into `box`, centred.
+    private static func fitted(_ size: CGSize, in box: CGSize) -> CGRect {
+        guard size.width > 0, size.height > 0, box.width > 0, box.height > 0 else { return CGRect(origin: .zero, size: box) }
+        let scale = min(box.width / size.width, box.height / size.height)
+        let fit = CGSize(width: size.width * scale, height: size.height * scale)
+        return CGRect(x: (box.width - fit.width) / 2, y: (box.height - fit.height) / 2, width: fit.width, height: fit.height)
     }
 
     private func quad(_ points: [CGPoint]) -> Path {
@@ -413,6 +523,10 @@ final class IOSettingsModel: ObservableObject {
         "local": "The window: the frame is what the window stands over, and the clicks are this machine's. The default.",
         "pob": "Another Pob's view and control, by its address. The frame is read from it, and every click and key is sent to it; this window shows that frame.",
         "hardware": "A camera pointed at a screen and a pico-hid board plugged into the machine behind it. The camera's picture is straightened into that screen's own pixels; this window shows the result.",
+    ]
+    static let mouseHints: [String: String] = [
+        "absolute": "The board puts the pointer where you click on the picture. It needs MOUSE_ABSOLUTE=1, and the Screen above as SCREEN_WIDTH and SCREEN_HEIGHT, in its settings.toml.",
+        "relative": "The board moves the pointer by so much, as any USB mouse does, and the window is a touchpad for it, as the control page is: drag to move the pointer, tap to click where it is, tap then press again and move to drag. Nothing to set on the board; turn pointer acceleration off on the machine behind it for the agent's moves to land.",
     ]
     static let defaultCorners = [CGPoint(x: 0.1, y: 0.1), CGPoint(x: 0.9, y: 0.1), CGPoint(x: 0.9, y: 0.9), CGPoint(x: 0.1, y: 0.9)]
 
@@ -436,10 +550,20 @@ final class IOSettingsModel: ObservableObject {
     @Published var screenWidth = ""
     @Published var screenHeight = ""
     @Published var outputURL = ""
-    @Published var cmdKey = "gui"
+    @Published var mouse = "absolute"
     @Published var k1 = 0.0
     @Published var k2 = 0.0
     @Published var corners = IOSettingsModel.defaultCorners
+    @Published var selectedCorner: Int?
+    /// The camera picture's own size, which a nudge's one pixel is of.
+    private var rawSource = CGSize.zero
+    /// The config as it was when the dialog opened or Apply was last pressed,
+    /// for Close to put back, and whether the dialog has applied anything on
+    /// its own since — a corner dropped or nudged, a lens slider let go.
+    private var kept: [String: Any]?
+    private var unkept = false
+    /// A nudge applies once the arrows have rested, not at every step.
+    private var nudgeApply: DispatchWorkItem?
 
     @Published var devices: [DeviceChoice] = []
     @Published var rawImage: CGImage?
@@ -517,6 +641,9 @@ final class IOSettingsModel: ObservableObject {
     func stop() {
         pictureTimer?.invalidate()
         pictureTimer = nil
+        // A nudge still waiting is dropped: Close takes it back anyway.
+        nudgeApply?.cancel()
+        nudgeApply = nil
     }
 
     func start(bridge: CoreBridge) {
@@ -532,6 +659,7 @@ final class IOSettingsModel: ObservableObject {
             switch result {
             case let .success(body):
                 self.fill(body["config"] as? [String: Any] ?? [:])
+                self.kept = self.config
                 self.show(state: body["state"] as? [String: Any])
                 self.loaded = true
                 self.listDevicesOnce()
@@ -568,7 +696,7 @@ final class IOSettingsModel: ObservableObject {
         }
         corners = points.count == 4 ? points : Self.defaultCorners
         outputURL = output["url"] as? String ?? ""
-        cmdKey = output["cmd_key"] as? String ?? "gui"
+        mouse = output["mouse"] as? String == "relative" ? "relative" : "absolute"
     }
 
     private func read() -> [String: Any] {
@@ -591,7 +719,7 @@ final class IOSettingsModel: ObservableObject {
         input["k1"] = k1
         input["k2"] = k2
         output["url"] = outputURL.trimmingCharacters(in: .whitespaces)
-        output["cmd_key"] = cmdKey
+        output["mouse"] = mouse
         output["mouse_scale"] = nil // gone: the board positions absolutely
         hardware["input"] = input
         hardware["output"] = output
@@ -620,6 +748,14 @@ final class IOSettingsModel: ObservableObject {
                 // Only what the core holds, not the form: fields typed since
                 // are not thrown away by an apply that a corner drop made.
                 self.config = body["config"] as? [String: Any] ?? cfg
+                // Apply keeps; what the dialog applies on its own is only
+                // tried, and Close takes it back.
+                if quiet {
+                    self.unkept = true
+                } else {
+                    self.kept = self.config
+                    self.unkept = false
+                }
                 self.show(state: body["state"] as? [String: Any])
                 if !quiet {
                     self.say(wanted == "local" ? "Back to the window." : "Applied — the window now shows the remote frame.")
@@ -765,6 +901,7 @@ final class IOSettingsModel: ObservableObject {
             switch result {
             case let .success(body):
                 let encoded = body["image"] as? String ?? ""
+                let sourceSize = CGSize(width: Self.number(body["sourceWidth"]), height: Self.number(body["sourceHeight"]))
                 DispatchQueue.global(qos: .userInitiated).async {
                     var image: CGImage?
                     if let data = Data(base64Encoded: encoded),
@@ -776,6 +913,8 @@ final class IOSettingsModel: ObservableObject {
                         guard asked == self.pickKey, self.hasRaw else { return }
                         if let image {
                             self.rawImage = image
+                            self.rawSource = sourceSize.width > 0 ? sourceSize
+                                : CGSize(width: image.width, height: image.height)
                             self.rawEmpty = ""
                         } else {
                             self.rawEmpty = "No camera picture."
@@ -819,6 +958,50 @@ final class IOSettingsModel: ObservableObject {
 
     func resetCorners() {
         corners = Self.defaultCorners
+    }
+
+    /// Moves the selected corner by a pixel of the camera's picture.
+    func nudge(_ dx: CGFloat, _ dy: CGFloat) {
+        guard let i = selectedCorner, rawSource.width > 0, rawSource.height > 0 else { return }
+        corners[i] = CGPoint(
+            x: min(1.2, max(-0.2, corners[i].x + dx / rawSource.width)),
+            y: min(1.2, max(-0.2, corners[i].y + dy / rawSource.height))
+        )
+        guard appliedMode == "hardware" else { return }
+        nudgeApply?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            self?.nudgeApply = nil
+            self?.apply(quiet: true)
+        }
+        nudgeApply = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
+    }
+
+    /// Closes the dialog, first putting back the kept config if the dialog
+    /// has applied anything on its own since.
+    func close(then done: @escaping () -> Void) {
+        nudgeApply?.cancel()
+        nudgeApply = nil
+        guard let bridge, let kept, unkept else {
+            stop()
+            done()
+            return
+        }
+        busy = true
+        bridge.ioRequest("set", ["config": kept]) { [weak self] result in
+            guard let self else { return }
+            self.busy = false
+            switch result {
+            case .success:
+                self.unkept = false
+                self.stop()
+                done()
+            case let .failure(error):
+                // A second Close closes regardless.
+                self.say("Cannot put the config back: \(error.message) — Close again to leave it.", bad: true)
+                self.unkept = false
+            }
+        }
     }
 
     func detect() {

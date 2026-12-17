@@ -7,9 +7,16 @@ import SwiftUI
 /// lands on the picture, scaled back into the remote's own pixels and handed
 /// to the Go core, which carries it out on the remote and writes it into the
 /// macro while recording.
+///
+/// With a relative mouse the window is a touchpad instead, the control page's:
+/// dragging moves the remote's pointer by as much — scaled so that crossing the
+/// picture crosses the remote's screen — a tap clicks wherever that pointer is,
+/// and tapping then pressing again holds the button for a drag. The pointer to
+/// watch is the remote's own, in the picture.
 struct IOFrameView: NSViewRepresentable {
     let image: CGImage?
     let sourceSize: CGSize
+    let touchpad: Bool
     /// Told how wide the view is in device pixels whenever that changes, so
     /// the core sends frames no bigger than can be shown.
     let onWidth: (Int) -> Void
@@ -26,12 +33,33 @@ struct IOFrameView: NSViewRepresentable {
         nsView.onWidth = onWidth
         nsView.onInput = onInput
         nsView.setFrame(image, sourceSize: sourceSize)
+        nsView.touchpad = touchpad
     }
 }
 
 final class IOFrameNSView: NSView {
     var onWidth: ((Int) -> Void)?
     var onInput: (([String: Any]) -> Void)?
+    var touchpad = false {
+        didSet {
+            guard touchpad != oldValue else { return }
+            endTouch()
+            window?.invalidateCursorRects(for: self)
+        }
+    }
+
+    // The touchpad's gesture — the control page's (server/public/pob.js),
+    // played on a mouse: how far the press has travelled, a tap's click kept
+    // back in case a second tap makes it a double-click or a drag, and whether
+    // the remote's button is down for one.
+    private var travelled = CGPoint.zero
+    private var pendingClick: DispatchWorkItem?
+    private var holding = false
+    private var holdingSince = Date.distantPast
+    /// What is under a whole remote pixel, owed to the next move.
+    private var moveRest = CGPoint.zero
+    private static let tapSlop: CGFloat = 6
+    private static let doubleTapWindow: TimeInterval = 0.3
 
     private var image: CGImage?
     private var sourceSize = CGSize.zero
@@ -55,7 +83,47 @@ final class IOFrameNSView: NSView {
     override func acceptsFirstMouse(for _: NSEvent?) -> Bool { true }
 
     override func resetCursorRects() {
-        addCursorRect(bounds, cursor: .crosshair)
+        addCursorRect(bounds, cursor: touchpad ? .arrow : .crosshair)
+    }
+
+    /// Remote pixels per point of mouse travel: the picture's scale, so
+    /// crossing it crosses the remote's screen.
+    private var touchpadScale: CGFloat {
+        let rect = fitRect
+        guard rect.width > 0, sourceSize.width > 0 else { return 1 }
+        return sourceSize.width / rect.width
+    }
+
+    /// Sends a touchpad move, in whole remote pixels; the rest waits for the
+    /// next one.
+    private func moveBy(_ dx: CGFloat, _ dy: CGFloat) {
+        let k = touchpadScale
+        moveRest.x += dx * k
+        moveRest.y += dy * k
+        let sx = moveRest.x.rounded(.towardZero)
+        let sy = moveRest.y.rounded(.towardZero)
+        guard sx != 0 || sy != 0 else { return }
+        moveRest.x -= sx
+        moveRest.y -= sy
+        send(["action": "move_by", "dx": sx, "dy": sy])
+    }
+
+    /// Lets go of whatever the touchpad holds: a held button is let go, or it
+    /// would stay down on the remote, and a tap still waiting is dropped.
+    private func endTouch() {
+        pendingClick?.cancel()
+        pendingClick = nil
+        if holding {
+            holding = false
+            send(["action": "release"])
+        }
+        travelled = .zero
+        moveRest = .zero
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil { endTouch() }
+        super.viewWillMove(toWindow: newWindow)
     }
 
     func setFrame(_ image: CGImage?, sourceSize: CGSize) {
@@ -124,11 +192,36 @@ final class IOFrameNSView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
+        if touchpad {
+            travelled = .zero
+            moveRest = .zero
+            // A press inside the double-tap window is the second half of a
+            // double-tap: the click the first tap was owed becomes a press
+            // held right away, so the grab is where the double-click was.
+            if let click = pendingClick {
+                click.cancel()
+                pendingClick = nil
+                holding = true
+                holdingSince = Date()
+                send(["action": "press"])
+            }
+            return
+        }
         pressStart = remotePoint(event)
         dragging = false
     }
 
     override func mouseDragged(with event: NSEvent) {
+        if touchpad {
+            travelled.x += event.deltaX
+            travelled.y += event.deltaY
+            // Wobble under a held, still-unmoved press is kept back: it may yet
+            // end as a double-click, which the remote voids if the pointer
+            // strays between the clicks.
+            if holding, hypot(travelled.x, travelled.y) <= Self.tapSlop { return }
+            moveBy(event.deltaX, event.deltaY)
+            return
+        }
         guard let start = pressStart, let p = remotePoint(event) else { return }
         if !dragging, hypot(p.x - start.x, p.y - start.y) >= Self.dragThreshold {
             dragging = true
@@ -136,6 +229,28 @@ final class IOFrameNSView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
+        if touchpad {
+            let still = hypot(travelled.x, travelled.y) <= Self.tapSlop
+            if holding {
+                holding = false
+                // Lifted quickly where it went down: a double-tap after all.
+                // The button is still down, and the board lands a double-click
+                // on a held button as up, down, up.
+                let quick = Date().timeIntervalSince(holdingSince) < Self.doubleTapWindow
+                send(["action": quick && still ? "double_click" : "release"])
+                return
+            }
+            guard still else { return }
+            // A tap: clicked once the double-tap window has passed without a
+            // second one.
+            let click = DispatchWorkItem { [weak self] in
+                self?.pendingClick = nil
+                self?.send(["action": "click"])
+            }
+            pendingClick = click
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.doubleTapWindow, execute: click)
+            return
+        }
         defer { pressStart = nil; dragging = false }
         guard let start = pressStart else { return }
         let end = remotePoint(event) ?? start
@@ -150,12 +265,18 @@ final class IOFrameNSView: NSView {
 
     override func rightMouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
+        if touchpad {
+            send(["action": "right_click"])
+            return
+        }
         guard let p = remotePoint(event) else { return }
         send(["action": "right_click", "x": p.x, "y": p.y])
     }
 
     override func scrollWheel(with event: NSEvent) {
-        guard let p = remotePoint(event) else { return }
+        // On the touchpad the scroll is wherever the remote's pointer is.
+        let p = touchpad ? nil : remotePoint(event)
+        guard touchpad || p != nil else { return }
         // Lines from a wheel are worth a notch each — the Pob server's 40 px;
         // a trackpad's precise deltas are already pixels.
         let unit: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 40
@@ -176,8 +297,12 @@ final class IOFrameNSView: NSView {
         let dy = scrollDY.rounded()
         scrollDX = 0
         scrollDY = 0
-        guard dx != 0 || dy != 0, let p = scrollAt else { return }
-        send(["action": "scroll", "x": p.x, "y": p.y, "dx": dx, "dy": dy])
+        guard dx != 0 || dy != 0 else { return }
+        if let p = scrollAt {
+            send(["action": "scroll", "x": p.x, "y": p.y, "dx": dx, "dy": dy])
+        } else {
+            send(["action": "scroll", "dx": dx, "dy": dy])
+        }
     }
 
     // MARK: Keyboard

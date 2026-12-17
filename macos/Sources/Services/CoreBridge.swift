@@ -45,6 +45,9 @@ final class CoreBridge: ObservableObject {
     /// remote's own pixels — the space a click on it is sent back in.
     @Published var ioFrame: CGImage?
     @Published var ioFrameSource = CGSize.zero
+    /// How the remote's pointer is moved: "absolute" — a click on the frame
+    /// lands there — or "relative", where the window is a touchpad for it.
+    @Published var ioMouse = "absolute"
     /// Whether the IO dialog is up. Set by the toolbar's IO button, and by the
     /// Go core (ui.open "io") for the menu page.
     @Published var showIODialog = false
@@ -316,8 +319,10 @@ final class CoreBridge: ObservableObject {
             let mode = params["mode"] as? String ?? "local"
             let label = params["label"] as? String ?? ""
             let error = params["error"] as? String ?? ""
+            let mouse = params["mouse"] as? String ?? "absolute"
             DispatchQueue.main.async {
                 self.ioMode = mode
+                self.ioMouse = mouse
                 self.ioLabel = label
                 self.ioError = error
                 if mode == "local" {

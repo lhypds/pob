@@ -34,14 +34,18 @@ public sealed class IODialog : Window
         "A camera pointed at a screen and a pico-hid board plugged into the machine behind it. The camera's picture is straightened into that screen's own pixels.",
     };
     private static readonly string[] Kinds = { "webcam", "url" };
-    private static readonly string[] CmdKeys = { "gui", "ctrl" };
+    private static readonly string[] Mice = { "absolute", "relative" };
+    private static readonly string[] MouseHints =
+    {
+        "The board puts the pointer at the point it is sent. It needs MOUSE_ABSOLUTE=1, and the Screen above as SCREEN_WIDTH and SCREEN_HEIGHT, in its settings.toml.",
+        "The board moves the pointer by so much, as any USB mouse does: nothing to set on the board. Turn pointer acceleration off on the machine behind it, so a move lands where it is meant to.",
+    };
 
     private static readonly Brush Dim = new SolidColorBrush(Color.FromRgb(0x70, 0x70, 0x70));
     private static readonly Brush Bad = new SolidColorBrush(AppState.RecordRed);
 
     private readonly TextBlock _state = new();
     private readonly RadioButton[] _modeButtons = new RadioButton[3];
-    private readonly TextBlock _hint = Hint("");
     private readonly StackPanel _pobBox = new();
     private readonly StackPanel _hwBox = new();
     private readonly StackPanel _calBox = new();
@@ -66,7 +70,8 @@ public sealed class IODialog : Window
     }
     private readonly ComboBox _outUrl = new() { IsEditable = true, DisplayMemberPath = nameof(Board.Label) };
     private readonly Button _scan = new() { Content = "Scan", ToolTip = "Look for pico-hid boards on the local network" };
-    private readonly ComboBox _cmdKey = new();
+    private readonly RadioButton[] _mouseButtons = new RadioButton[2];
+    private int _mouse;
 
     private readonly TextBlock _calStatus = new();
     private readonly PictureView _raw = new() { ShowCorners = true };
@@ -77,6 +82,15 @@ public sealed class IODialog : Window
     private readonly Slider _k2 = LensSlider();
 
     private readonly TextBlock _note = new();
+    private readonly TextBlock _nudgeLabel = new() { Foreground = Dim, FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
+    private readonly RepeatButton[] _nudge = new RepeatButton[4];
+    // A nudge applies once the arrows have rested, not at every step.
+    private readonly DispatcherTimer _nudgeRest = new() { Interval = TimeSpan.FromMilliseconds(400) };
+    // The config as it was when the dialog opened or Apply was last pressed,
+    // for Close to put back, and whether the dialog has applied anything on
+    // its own since — a corner dropped or nudged, a lens slider let go.
+    private JsonNode? _kept;
+    private bool _unkept, _puttingBack;
     private readonly Button _apply = new() { Content = "Apply", IsDefault = true, IsEnabled = false };
 
     // The config as the core last gave it, edited in place on Apply so what
@@ -158,14 +172,13 @@ public sealed class IODialog : Window
         _state.TextTrimming = TextTrimming.CharacterEllipsis;
         root.Children.Add(_state);
 
-        root.Children.Add(Segments(ModeLabels, _modeButtons, "pob-io-mode", i =>
+        root.Children.Add(Fill((FrameworkElement)Segments(ModeLabels, _modeButtons, "pob-io-mode", i =>
         {
             _mode = i;
             UpdateVisibility();
             ListDevicesOnce();
             PickChanged();
-        }, stretch: true));
-        root.Children.Add(_hint);
+        }, stretch: true), HelpButton(() => ModeHints[_mode])));
 
         BuildPob();
         BuildHardware();
@@ -177,7 +190,7 @@ public sealed class IODialog : Window
         _note.TextWrapping = TextWrapping.Wrap;
         _note.FontSize = 11;
         _note.VerticalAlignment = VerticalAlignment.Center;
-        var close = new Button { Content = "Close", IsCancel = true };
+        var close = new Button { Content = "Close", IsCancel = true, ToolTip = "Close, putting back what was applied on its own — a corner dropped or nudged, a lens slider — since the last Apply" };
         foreach (Button b in new[] { close, _apply })
         {
             b.Padding = new Thickness(14, 4, 14, 4);
@@ -211,6 +224,21 @@ public sealed class IODialog : Window
             _timer.Start();
             CoreBridge.IoRequest("config", null, OnConfig);
         };
+        _nudgeRest.Tick += (_, _) =>
+        {
+            _nudgeRest.Stop();
+            if (_applied == "hardware") Apply(true);
+        };
+        // However it is closed — the button, Esc, the window's own — a nudge
+        // still waiting is dropped, and the kept config is put back first if
+        // the dialog has applied anything on its own since.
+        Closing += (_, e) =>
+        {
+            _nudgeRest.Stop();
+            if (!_unkept || _kept == null) return;
+            e.Cancel = true;
+            PutBack();
+        };
         Closed += (_, _) =>
         {
             _closed = true;
@@ -225,8 +253,7 @@ public sealed class IODialog : Window
         _pobBox.Margin = new Thickness(0, 10, 0, 0);
         _pobUrl.ToolTip = "http://192.168.1.41:8033";
         _probe.Click += (_, _) => Probe();
-        _pobBox.Children.Add(Row("Address", Fill(_pobUrl, _probe)));
-        _pobBox.Children.Add(Hint("The other machine's instance address — what its toolbar badge copies and `pob status` prints. Its frame is read from there and every click and key is sent there."));
+        _pobBox.Children.Add(Row("Address", Fill(_pobUrl, (FrameworkElement)Line(_probe, HelpButton(() => "The other machine's instance address — what its toolbar badge copies and `pob status` prints. Its frame is read from there and every click and key is sent there.")))));
     }
 
     private void BuildHardware()
@@ -261,19 +288,18 @@ public sealed class IODialog : Window
         _urlRow = Row("Picture", _inUrl);
         _hwBox.Children.Add(_urlRow);
 
-        _hwBox.Children.Add(Row("Screen", Line(_screenW, new TextBlock { Text = "×", Foreground = Dim, VerticalAlignment = VerticalAlignment.Center }, _screenH)));
-        _hwBox.Children.Add(Hint("Required: the resolution of the screen the camera is looking at. The straightened frame is rendered at exactly this size, so a pixel in the frame is a pixel on that screen, and the board puts the pointer in those pixels — its SCREEN_WIDTH and SCREEN_HEIGHT must be the same."));
+        _hwBox.Children.Add(Row("Screen", Line(_screenW, new TextBlock { Text = "×", Foreground = Dim, VerticalAlignment = VerticalAlignment.Center }, _screenH,
+            HelpButton(() => "Required: the resolution of the screen the camera is looking at. The straightened frame is rendered at exactly this size, so a pixel in the frame is a pixel on that screen, and the board puts the pointer in those pixels — its SCREEN_WIDTH and SCREEN_HEIGHT must be the same."))));
 
         _outUrl.ToolTip = "http://192.168.1.50 — the pico-hid board's address";
         TextSearch.SetTextPath(_outUrl, nameof(Board.Url));
         _scan.Click += (_, _) => Scan();
         _hwBox.Children.Add(Row("Output", Fill(_outUrl, _scan)));
 
-        _cmdKey.Items.Add("GUI — Command, for a Mac behind the board");
-        _cmdKey.Items.Add("CTRL — for Windows or Linux");
-        _cmdKey.SelectedIndex = 0;
-        _hwBox.Children.Add(Row("cmd is", _cmdKey));
-        _hwBox.Children.Add(Hint("The board is a USB mouse and keyboard to the machine it is plugged into, and puts the pointer at the point it is sent. It needs MOUSE_ABSOLUTE=1, and the Screen above as SCREEN_WIDTH and SCREEN_HEIGHT, in its settings.toml."));
+        _hwBox.Children.Add(Row("Mouse", Line((FrameworkElement)Segments(new[] { "Absolute", "Relative" }, _mouseButtons, "pob-io-mouse", i =>
+        {
+            _mouse = i;
+        }, stretch: false), HelpButton(() => MouseHints[_mouse]))));
     }
 
     private void BuildCalibration()
@@ -283,6 +309,10 @@ public sealed class IODialog : Window
         var title = new TextBlock { Text = "Calibration", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 8, 0) };
         DockPanel.SetDock(title, Dock.Left);
         head.Children.Add(title);
+        FrameworkElement help = HelpButton(() => "Put the four corners on the four corners of the screen in the camera's picture — top-left, top-right, bottom-right, bottom-left — and the picture on the right is what the agent sees. Drag a corner to move it, or click it and use the arrows to nudge it a camera pixel at a time; hold an arrow to keep going. A wide lens bows the screen's edges outward; a little negative k1 bows them back. Auto-detect finds the brightest large region, which is nearly always the screen, and is a start to nudge.");
+        help.Margin = new Thickness(0, 0, 8, 0);
+        DockPanel.SetDock(help, Dock.Left);
+        head.Children.Add(help);
         _calStatus.FontSize = 11;
         _calStatus.Foreground = Dim;
         _calStatus.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -312,10 +342,35 @@ public sealed class IODialog : Window
         var reset = new Button { Content = "Reset" };
         reset.Click += (_, _) => _raw.ResetCorners();
         _detect.Click += (_, _) => Detect();
-        _calBox.Children.Add(Row("Corners", Line(_detect, reset)));
-        _calBox.Children.Add(Row("Lens k1", LensRow(_k1)));
-        _calBox.Children.Add(Row("Lens k2", LensRow(_k2)));
-        _calBox.Children.Add(Hint("Put the four corners on the four corners of the screen in the camera's picture — top-left, top-right, bottom-right, bottom-left — and the picture on the right is what the agent sees. A wide lens bows the screen's edges outward; a little negative k1 bows them back. Auto-detect finds the brightest large region, which is nearly always the screen, and is a start to nudge."));
+        string[] arrows = { "←", "↑", "↓", "→" };
+        int[][] steps = { new[] { -1, 0 }, new[] { 0, -1 }, new[] { 0, 1 }, new[] { 1, 0 } };
+        var pad = new StackPanel { Orientation = Orientation.Horizontal };
+        for (int i = 0; i < 4; i++)
+        {
+            int[] step = steps[i];
+            // Held, it repeats after a pause, as a key does.
+            var arrow = new RepeatButton { Content = arrows[i], Delay = 400, Interval = 50, Width = 28, Margin = new Thickness(2, 0, 0, 0) };
+            arrow.Click += (_, _) => Nudge(step[0], step[1]);
+            _nudge[i] = arrow;
+            pad.Children.Add(arrow);
+        }
+        _raw.SelectionChanged += UpdateNudge;
+        var nudging = new StackPanel { Orientation = Orientation.Horizontal };
+        _nudgeLabel.Margin = new Thickness(0, 0, 6, 0);
+        nudging.Children.Add(_nudgeLabel);
+        nudging.Children.Add(pad);
+        _calBox.Children.Add(Row("Corners", Fill((FrameworkElement)Line(_detect, reset), nudging)));
+        UpdateNudge();
+        // Both sliders in one row, each with its name before it.
+        var lens = new Grid();
+        lens.ColumnDefinitions.Add(new ColumnDefinition());
+        lens.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(14) });
+        lens.ColumnDefinitions.Add(new ColumnDefinition());
+        UIElement k2 = LensRow("k2", _k2);
+        Grid.SetColumn(k2, 2);
+        lens.Children.Add(LensRow("k1", _k1));
+        lens.Children.Add(k2);
+        _calBox.Children.Add(Row("Lens", lens));
     }
 
     private static TextBlock Hint(string text) => new()
@@ -353,7 +408,7 @@ public sealed class IODialog : Window
         foreach (FrameworkElement item in items)
         {
             item.Margin = new Thickness(0, 0, 8, 0);
-            if (item is Button b) b.Padding = new Thickness(10, 2, 10, 2);
+            if (item is Button b && b.Tag is not "help") b.Padding = new Thickness(10, 2, 10, 2);
             line.Children.Add(item);
         }
         return line;
@@ -364,7 +419,7 @@ public sealed class IODialog : Window
     {
         var panel = new DockPanel();
         trailing.Margin = new Thickness(8, 0, 0, 0);
-        if (trailing is Button b) b.Padding = new Thickness(10, 2, 10, 2);
+        if (trailing is Button b && b.Tag is not "help") b.Padding = new Thickness(10, 2, 10, 2);
         DockPanel.SetDock(trailing, Dock.Right);
         panel.Children.Add(trailing);
         panel.Children.Add(main);
@@ -415,7 +470,7 @@ public sealed class IODialog : Window
         LargeChange = 0.05,
     };
 
-    private UIElement LensRow(Slider slider)
+    private UIElement LensRow(string name, Slider slider)
     {
         var value = new TextBlock
         {
@@ -433,12 +488,15 @@ public sealed class IODialog : Window
         {
             if (_applied == "hardware") Apply(true);
         }));
-        return Fill(slider, value);
+        var label = new TextBlock { Text = name, Foreground = Dim, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
+        var panel = (DockPanel)Fill(slider, value);
+        DockPanel.SetDock(label, Dock.Left);
+        panel.Children.Insert(0, label);
+        return panel;
     }
 
     private void UpdateVisibility()
     {
-        _hint.Text = ModeHints[_mode];
         _pobBox.Visibility = _mode == 1 ? Visibility.Visible : Visibility.Collapsed;
         _hwBox.Visibility = _mode == 2 ? Visibility.Visible : Visibility.Collapsed;
         _calBox.Visibility = _mode == 2 ? Visibility.Visible : Visibility.Collapsed;
@@ -661,7 +719,8 @@ public sealed class IODialog : Window
             _raw.ResetCorners();
         }
         _outUrl.Text = Str(output?["url"]);
-        _cmdKey.SelectedIndex = Str(output?["cmd_key"], "gui") == "ctrl" ? 1 : 0;
+        _mouse = Str(output?["mouse"], "absolute") == "relative" ? 1 : 0;
+        _mouseButtons[_mouse].IsChecked = true;
         UpdateVisibility();
     }
 
@@ -687,7 +746,7 @@ public sealed class IODialog : Window
         input["k1"] = _k1.Value;
         input["k2"] = _k2.Value;
         output["url"] = _outUrl.Text.Trim();
-        output["cmd_key"] = CmdKeys[_cmdKey.SelectedIndex == 1 ? 1 : 0];
+        output["mouse"] = Mice[_mouse];
         output.Remove("mouse_scale"); // gone: the board positions absolutely
         return cfg;
     }
@@ -705,6 +764,7 @@ public sealed class IODialog : Window
         if (Obj(reply, "config") is not JsonElement cfg) return;
         if (JsonNode.Parse(cfg.GetRawText()) is not JsonObject parsed) return;
         FillForm(parsed);
+        _kept = JsonNode.Parse(cfg.GetRawText());
         _loaded = true;
         _apply.IsEnabled = true;
         ShowState(Obj(reply, "state"));
@@ -737,6 +797,15 @@ public sealed class IODialog : Window
             if (Obj(reply, "config") is JsonElement applied &&
                 JsonNode.Parse(applied.GetRawText()) is JsonObject parsed)
                 _config = parsed;
+            // Apply keeps; what the dialog applies on its own is only tried,
+            // and Close takes it back.
+            if (quiet)
+                _unkept = true;
+            else
+            {
+                _kept = JsonNode.Parse(_config.ToJsonString());
+                _unkept = false;
+            }
             ShowState(Obj(reply, "state"));
             if (!quiet)
                 Say(_applied == "local" ? "Back to the window." : "Applied — the frame now comes from the remote.");
@@ -787,6 +856,88 @@ public sealed class IODialog : Window
                 return;
             }
             Say($"Found {Str(reply, "instance", "a Pob")} at {Str(reply, "url")}.");
+        });
+    }
+
+    // ── nudging and cancel ──────────────────────────────────────────────────
+
+    // A ? in a circle: the help for whatever it sits beside, in a popup when
+    // clicked, so the form itself is only the form. The text is read when it
+    // opens, for help that changes with the form.
+    private static FrameworkElement HelpButton(Func<string> text)
+    {
+        var face = new Grid { Width = 16, Height = 16 };
+        face.Children.Add(new System.Windows.Shapes.Ellipse { Stroke = Dim, StrokeThickness = 1.2 });
+        face.Children.Add(new TextBlock
+        {
+            Text = "?",
+            FontSize = 11,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = Dim,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        var button = new Button { Content = face, Tag = "help", ToolTip = "What is this?", Padding = new Thickness(2), VerticalAlignment = VerticalAlignment.Center };
+        if (Application.Current.TryFindResource(ToolBar.ButtonStyleKey) is Style flat) button.Style = flat;
+        var body = new TextBlock { TextWrapping = TextWrapping.Wrap, MaxWidth = 320, FontSize = 12 };
+        var popup = new Popup
+        {
+            PlacementTarget = button,
+            Placement = PlacementMode.Bottom,
+            StaysOpen = false,
+            AllowsTransparency = true,
+            Child = new Border
+            {
+                Background = SystemColors.WindowBrush,
+                BorderBrush = Dim,
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(10),
+                Child = body,
+            },
+        };
+        button.Click += (_, _) =>
+        {
+            body.Text = text();
+            popup.IsOpen = !popup.IsOpen;
+        };
+        return button;
+    }
+
+    // The arrows work on a corner once one is picked, and there is a picture
+    // to count its pixels in.
+    private void UpdateNudge()
+    {
+        bool on = _raw.Selected >= 0 && _raw.Source.Width > 0;
+        foreach (RepeatButton arrow in _nudge) arrow.IsEnabled = on;
+        _nudgeLabel.Text = _raw.Selected >= 0 ? PictureView.Labels[_raw.Selected] + " —" : "click a corner to nudge it";
+    }
+
+    private void Nudge(int dx, int dy)
+    {
+        if (!_raw.Nudge(dx, dy) || _applied != "hardware") return;
+        _nudgeRest.Stop();
+        _nudgeRest.Start();
+    }
+
+    // Puts back the kept config, then closes.
+    private void PutBack()
+    {
+        if (_puttingBack || _kept == null) return;
+        _puttingBack = true;
+        var parameters = new Dictionary<string, object?> { ["config"] = JsonNode.Parse(_kept.ToJsonString()) };
+        CoreBridge.IoRequest("set", parameters, (_, error) =>
+        {
+            _puttingBack = false;
+            if (_closed) return;
+            if (error != null)
+            {
+                // A second Close closes regardless.
+                Say("Cannot put the config back: " + error + " — Close again to leave it.", true);
+                _unkept = false;
+                return;
+            }
+            _unkept = false;
+            Close();
         });
     }
 
@@ -886,7 +1037,11 @@ public sealed class IODialog : Window
                 if (_closed || !HasRaw || asked != PickKey()) return;
                 BitmapSource? image = error == null ? Decode(reply) : null;
                 if (image != null)
+                {
                     _raw.SetImage(image, "");
+                    _raw.Source = new Size(Num(reply, "sourceWidth", image.PixelWidth), Num(reply, "sourceHeight", image.PixelHeight));
+                    UpdateNudge();
+                }
                 else
                     _raw.SetImage(null, error != null ? "No camera picture: " + error.Trim() : "No camera picture.");
             });
@@ -955,22 +1110,33 @@ public sealed class PictureView : FrameworkElement
     {
         new(0.1, 0.1), new(0.9, 0.1), new(0.9, 0.9), new(0.1, 0.9),
     };
-    private static readonly string[] Labels = { "TL", "TR", "BR", "BL" };
+    public static readonly string[] Labels = { "TL", "TR", "BR", "BL" };
     private const double Handle = 9;
 
     private static readonly Pen QuadUnder = MakePen(Color.FromArgb(179, 0, 0, 0), 3);
     private static readonly Pen QuadOver = MakePen(Colors.White, 1.5);
     private static readonly Pen HandlePen = MakePen(Colors.Black, 1.5);
     private static readonly Brush HandleFill = MakeBrush(Color.FromArgb(230, 255, 255, 255));
+    // The selected corner — what the arrows move — in the accent blue.
+    private static readonly Brush PickedFill = MakeBrush(Color.FromRgb(0x33, 0x78, 0xF6));
+    private static readonly Pen PickedPen = MakePen(Colors.White, 1.5);
     private static readonly Brush EmptyText = MakeBrush(Color.FromArgb(204, 255, 255, 255));
 
     public bool ShowCorners { get; init; }
     public string Empty { get; set; } = "";
     public Point[] Corners { get; private set; } = (Point[])DefaultCorners.Clone();
     public event Action? CornerDropped;
+    // The corner the arrows nudge, or -1: the one last clicked or dragged.
+    public int Selected { get; private set; } = -1;
+    public event Action? SelectionChanged;
+    // The camera picture's own size, which a nudge's one pixel is of.
+    public Size Source { get; set; }
 
     private BitmapSource? _image;
     private int _dragging = -1;
+    // Where the press was from the corner it took, so a click on a handle
+    // selects it without moving it.
+    private Vector _grab;
 
     private static Pen MakePen(Color color, double width)
     {
@@ -1000,6 +1166,18 @@ public sealed class PictureView : FrameworkElement
     }
 
     public void ResetCorners() => SetCorners(DefaultCorners);
+
+    // Moves the selected corner by a pixel of the camera's picture.
+    public bool Nudge(int dx, int dy)
+    {
+        if (Selected < 0 || Source.Width <= 0 || Source.Height <= 0) return false;
+        Point c = Corners[Selected];
+        Corners[Selected] = new Point(
+            Math.Clamp(c.X + dx / Source.Width, -0.2, 1.2),
+            Math.Clamp(c.Y + dy / Source.Height, -0.2, 1.2));
+        InvalidateVisual();
+        return true;
+    }
 
     // Where the picture sits inside the black box: fitted, centred.
     private bool Fit(out Rect rect)
@@ -1046,10 +1224,14 @@ public sealed class PictureView : FrameworkElement
         dc.DrawGeometry(null, QuadOver, quad);
         for (int i = 0; i < 4; i++)
         {
-            dc.DrawEllipse(HandleFill, HandlePen, points[i], Handle, Handle);
+            // The corner being dragged shows none: the handle would sit on
+            // the very corner it is put on.
+            if (i == _dragging) continue;
+            bool picked = i == Selected;
+            dc.DrawEllipse(picked ? PickedFill : HandleFill, picked ? PickedPen : HandlePen, points[i], Handle, Handle);
             var label = new FormattedText(Labels[i], CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
                 new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal),
-                8, Brushes.Black, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+                8, picked ? Brushes.White : Brushes.Black, VisualTreeHelper.GetDpi(this).PixelsPerDip);
             dc.DrawText(label, new Point(points[i].X - label.Width / 2, points[i].Y - label.Height / 2));
         }
     }
@@ -1074,14 +1256,21 @@ public sealed class PictureView : FrameworkElement
         }
         if (best < 0) return;
         _dragging = best;
+        _grab = new Point(rect.X + Corners[best].X * rect.Width, rect.Y + Corners[best].Y * rect.Height) - at;
+        if (Selected != best)
+        {
+            Selected = best;
+            SelectionChanged?.Invoke();
+        }
         CaptureMouse();
+        InvalidateVisual();
         e.Handled = true;
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
     {
         if (_dragging < 0 || !Fit(out Rect rect)) return;
-        Point at = e.GetPosition(this);
+        Point at = e.GetPosition(this) + _grab;
         // A little past the picture's edge is allowed: a screen corner the
         // camera just misses is still a corner.
         Corners[_dragging] = new Point(
@@ -1095,6 +1284,7 @@ public sealed class PictureView : FrameworkElement
         if (_dragging < 0) return;
         _dragging = -1;
         ReleaseMouseCapture();
+        InvalidateVisual();
         CornerDropped?.Invoke();
     }
 }

@@ -80,11 +80,12 @@ struct InstanceContentView: View {
         ZStack {
             if isRemote {
                 // The remote frame is the content: opaque, over black, with the
-                // remote's cursor already drawn into it by the core. Clicks on
+                // remote's own cursor in it. Clicks on
                 // it go to the remote, so click-through is off while it shows.
                 IOFrameView(
                     image: bridge.ioFrame,
                     sourceSize: bridge.ioFrameSource,
+                    touchpad: bridge.ioMouse == "relative",
                     onWidth: { width in bridge.watchIO(on: true, maxWidth: width) },
                     onInput: { params in bridge.sendIOInput(params) }
                 )

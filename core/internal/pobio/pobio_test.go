@@ -236,7 +236,7 @@ func TestOperatorAgainstABoard(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(got.handler))
 	defer srv.Close()
 
-	op := newOperator(srv.URL, false, "ctrl")
+	op := newOperator(srv.URL, false, "ctrl", false)
 	op.setBounds(1920, 1080)
 	if err := op.moveTo(300, 20); err != nil {
 		t.Fatal(err)
@@ -297,7 +297,7 @@ func TestOperatorRefusesABoardThatCannotPosition(t *testing.T) {
 			got := received{status: c.status}
 			srv := httptest.NewServer(http.HandlerFunc(got.handler))
 			defer srv.Close()
-			op := newOperator(srv.URL, false, "gui")
+			op := newOperator(srv.URL, false, "gui", false)
 			op.setBounds(1920, 1080)
 			err := op.moveTo(300, 20)
 			if err == nil || !strings.Contains(err.Error(), c.want) {
@@ -332,7 +332,7 @@ func TestOperatorAgainstAPob(t *testing.T) {
 	var got received
 	srv := httptest.NewServer(http.HandlerFunc(got.handler))
 	defer srv.Close()
-	op := newOperator(srv.URL, true, "gui")
+	op := newOperator(srv.URL, true, "gui", false)
 	op.setBounds(3000, 2000)
 	_ = op.moveTo(640, 400)
 	_ = op.drag(10, 5)
@@ -364,7 +364,7 @@ func TestOperatorDragPathOnABoard(t *testing.T) {
 	var got received
 	srv := httptest.NewServer(http.HandlerFunc(got.handler))
 	defer srv.Close()
-	op := newOperator(srv.URL, false, "gui")
+	op := newOperator(srv.URL, false, "gui", false)
 	op.setBounds(1920, 1080)
 	if err := op.dragPath("100,100,0;130,110,10;160,120,20"); err != nil {
 		t.Fatal(err)
@@ -570,7 +570,7 @@ func TestOperatorScrollKeepsWhatIsUnderANotch(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(got.handler))
 	defer srv.Close()
 
-	op := newOperator(srv.URL, true, "gui")
+	op := newOperator(srv.URL, true, "gui", false)
 	for i := 0; i < 20; i++ { // 20 × 12 px = 240 px = 6 notches
 		if err := op.scroll(0, 12); err != nil {
 			t.Fatal(err)
@@ -598,5 +598,39 @@ func TestOperatorScrollKeepsWhatIsUnderANotch(t *testing.T) {
 	}
 	if extra := got.all()[sent:]; len(extra) != 0 {
 		t.Errorf("a scroll under a notch and its slip back sent %q, want nothing", extra)
+	}
+}
+
+// A relative board is a USB mouse: moved by so much, in steps, and never asked
+// whether it positions absolutely; a reset drives it into the corner first.
+func TestOperatorRelative(t *testing.T) {
+	var got received
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			t.Errorf("asked %s %s", r.Method, r.URL.Path)
+		}
+		got.handler(w, r)
+	}))
+	defer srv.Close()
+	op := newOperator(srv.URL, false, "gui", true)
+	op.setBounds(800, 450)
+	if err := op.moveTo(320, 20); err != nil { // from home, (20, 20)
+		t.Fatal(err)
+	}
+	_ = op.moveRelative(-5, 7)
+	_ = op.press()
+	_ = op.release()
+	want := []string{"mouse=MOVE(120,0)", "mouse=MOVE(120,0)", "mouse=MOVE(60,0)", "mouse=MOVE(-5,7)", "mouse=PRESS(0,0)", "mouse=RELEASE(0,0)"}
+	if all := got.all(); strings.Join(all, " ") != strings.Join(want, " ") {
+		t.Errorf("sent %v, want %v", all, want)
+	}
+	if x, y := op.position(); x != 315 || y != 27 {
+		t.Errorf("cursor at (%d, %d), want (315, 27)", x, y)
+	}
+	got = received{}
+	_ = op.reset()
+	all := got.all()
+	if len(all) < 17 || all[0] != "mouse=MOVE(-120,-120)" || all[len(all)-1] != "mouse=MOVE(20,20)" {
+		t.Errorf("reset sent %v", all)
 	}
 }

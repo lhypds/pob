@@ -28,12 +28,14 @@ typedef struct {
     GtkWidget *camera_row, *size, *fps;
     GtkWidget *url_row, *in_url;
     GtkWidget *screen_w, *screen_h;
-    GtkWidget *out_combo, *out_url, *scan_btn, *cmd_combo;
+    GtkWidget *out_combo, *out_url, *scan_btn;
+    GtkWidget *mouse_btn[2], *mouse_hint;
 
     GtkWidget *cal_status;
     GtkWidget *raw_area, *out_area, *out_caption;
     GtkWidget *detect_btn;
     GtkWidget *k1, *k2;
+    GtkWidget *nudge_btn[4], *nudge_label;
 
     GtkWidget *note;
 
@@ -47,6 +49,7 @@ typedef struct {
 
     int mode;        // index into MODES: what the form has picked
     int kind;        // index into KINDS
+    int mouse;       // index into MICE
     gchar *applied;  // the mode on the machine, which is what the straightened picture is of
     // What the camera's picture is of — the camera picked in the form, or
     // the running source — and what the request in flight asked for.
@@ -56,6 +59,21 @@ typedef struct {
     GdkPixbuf *raw, *out;
     gchar *raw_empty, *out_empty;
     int dragging;
+    // The corner the arrows nudge, or -1: the one last clicked or dragged.
+    int selected;
+    // Where the press was from the corner it took, so a click on a handle
+    // selects it without moving it.
+    double grab_x, grab_y;
+    // The camera picture's own size, which a nudge's one pixel is of.
+    int raw_w, raw_h;
+    // An arrow held down repeats; a nudge applies once the arrows rest.
+    guint repeat_timer, nudge_timer;
+    int repeat_dir;
+    // The config as it was when the dialog opened or Apply was last pressed,
+    // for Close to put back, and whether the dialog has applied anything on
+    // its own since — a corner dropped or nudged, a lens slider let go.
+    gchar *kept;
+    gboolean unkept;
     gboolean loaded, raw_busy, out_busy;
     // Whether the cameras have been asked for, which happens by itself once in
     // the life of the dialog; after that it is the Refresh button's.
@@ -79,7 +97,12 @@ static const char *const MODE_HINTS[3] = {
 };
 static const char *const KINDS[2] = {"webcam", "url"};
 static const char *const KIND_LABELS[2] = {"Webcam", "Image URL"};
-static const char *const CMD_KEYS[2] = {"gui", "ctrl"};
+static const char *const MICE[2] = {"absolute", "relative"};
+static const char *const MOUSE_LABELS[2] = {"Absolute", "Relative"};
+static const char *const MOUSE_HINTS[2] = {
+    "The board puts the pointer at the point it is sent. It needs MOUSE_ABSOLUTE=1, and the Screen above as SCREEN_WIDTH and SCREEN_HEIGHT, in its settings.toml.",
+    "The board moves the pointer by so much, as any USB mouse does: nothing to set on the board. Turn pointer acceleration off on the machine behind it, so a move lands where it is meant to.",
+};
 static const double DEFAULT_CORNERS[4][2] = {{0.1, 0.1}, {0.9, 0.1}, {0.9, 0.9}, {0.1, 0.9}};
 static const char *const CORNER_LABELS[4] = {"TL", "TR", "BR", "BL"};
 
@@ -94,6 +117,7 @@ static gboolean applied_is(const char *mode) {
 #define NO_RAW "Apply to see the camera."
 
 static void pick_changed(void);
+static void update_nudge(void);
 
 // Whether the form has a camera picked — which the core opens for the picture
 // without it being applied.
@@ -190,6 +214,7 @@ static void update_visibility(void) {
     gtk_widget_set_visible(D->device_row, D->kind == 0);
     gtk_widget_set_visible(D->camera_row, D->kind == 0);
     gtk_widget_set_visible(D->url_row, D->kind == 1);
+    gtk_label_set_text(GTK_LABEL(D->mouse_hint), MOUSE_HINTS[D->mouse]);
     fit_dialog();
 }
 
@@ -330,8 +355,8 @@ static void fill(JsonObject *cfg) {
     }
 
     gtk_entry_set_text(GTK_ENTRY(D->out_url), str_member(out, "url", ""));
-    gtk_combo_box_set_active(GTK_COMBO_BOX(D->cmd_combo),
-                             g_str_equal(str_member(out, "cmd_key", "gui"), "ctrl") ? 1 : 0);
+    D->mouse = g_str_equal(str_member(out, "mouse", "absolute"), "relative") ? 1 : 0;
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(D->mouse_btn[D->mouse]), TRUE);
 
     update_visibility();
     gtk_widget_queue_draw(D->raw_area);
@@ -387,8 +412,7 @@ static JsonObject *read_form(void) {
     text = entry_text(D->out_url);
     json_object_set_string_member(out, "url", text);
     g_free(text);
-    int cmd = gtk_combo_box_get_active(GTK_COMBO_BOX(D->cmd_combo));
-    json_object_set_string_member(out, "cmd_key", CMD_KEYS[cmd == 1 ? 1 : 0]);
+    json_object_set_string_member(out, "mouse", MICE[D->mouse]);
     return cfg;
 }
 
@@ -466,6 +490,9 @@ static void on_raw(JsonObject *reply, const char *error, gpointer data) {
         clear_pixbuf(&D->raw);
         D->raw = pixbuf;
         set_text(&D->raw_empty, "");
+        D->raw_w = (int)num_member(reply, "sourceWidth", gdk_pixbuf_get_width(pixbuf));
+        D->raw_h = (int)num_member(reply, "sourceHeight", gdk_pixbuf_get_height(pixbuf));
+        update_nudge();
     } else {
         gchar *msg = g_strdup_printf("No camera picture%s%s", error ? ": " : ".", error ? error : "");
         set_text(&D->raw_empty, msg);
@@ -627,11 +654,22 @@ static gboolean on_raw_draw(GtkWidget *area, cairo_t *cr, gpointer data) {
     cairo_select_font_face(cr, "sans-serif", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
     cairo_set_font_size(cr, 8);
     for (int i = 0; i < 4; i++) {
+        // The corner being dragged shows none: the handle would sit on the
+        // very corner it is put on.
+        if (i == D->dragging) continue;
         double px = x + D->corners[i][0] * w, py = y + D->corners[i][1] * h;
+        gboolean picked = i == D->selected;
         cairo_arc(cr, px, py, HANDLE_R, 0, 2 * G_PI);
-        cairo_set_source_rgba(cr, 1, 1, 1, 0.9);
+        // The selected one — what the arrows move — in the accent blue.
+        if (picked)
+            cairo_set_source_rgb(cr, 0.2, 0.47, 0.96);
+        else
+            cairo_set_source_rgba(cr, 1, 1, 1, 0.9);
         cairo_fill_preserve(cr);
-        cairo_set_source_rgb(cr, 0, 0, 0);
+        if (picked)
+            cairo_set_source_rgb(cr, 1, 1, 1);
+        else
+            cairo_set_source_rgb(cr, 0, 0, 0);
         cairo_set_line_width(cr, 1.5);
         cairo_stroke(cr);
         cairo_text_extents_t ext;
@@ -650,6 +688,16 @@ static gboolean on_out_draw(GtkWidget *area, cairo_t *cr, gpointer data) {
 
 // ── apply ───────────────────────────────────────────────────────────────────
 
+// Remembers cfg as what Close puts back.
+static void keep(JsonObject *cfg) {
+    if (!cfg) return;
+    JsonNode *node = json_node_new(JSON_NODE_OBJECT);
+    json_node_set_object(node, cfg);
+    g_free(D->kept);
+    D->kept = json_to_string(node, FALSE);
+    json_node_unref(node);
+}
+
 static void on_set(JsonObject *reply, const char *error, gpointer data) {
     // The low bit of the data says whether the apply was the dialog's own
     // doing; the rest is the dialog's number.
@@ -667,6 +715,14 @@ static void on_set(JsonObject *reply, const char *error, gpointer data) {
         json_object_ref(cfg);
         json_object_unref(D->config);
         D->config = cfg;
+    }
+    // Apply keeps; what the dialog applies on its own is only tried, and
+    // Close takes it back.
+    if (quiet)
+        D->unkept = TRUE;
+    else {
+        keep(D->config);
+        D->unkept = FALSE;
     }
     show_state(obj_member(reply, "state"));
     if (!quiet)
@@ -695,6 +751,7 @@ static void on_config(JsonObject *reply, const char *error, gpointer data) {
     JsonObject *cfg = obj_member(reply, "config");
     if (!cfg) return;
     fill(cfg);
+    keep(cfg);
     D->loaded = TRUE;
     gtk_dialog_set_response_sensitive(GTK_DIALOG(D->dialog), GTK_RESPONSE_APPLY, TRUE);
     show_state(obj_member(reply, "state"));
@@ -788,6 +845,72 @@ static void on_scan_clicked(GtkButton *b, gpointer d) {
 
 // ── calibration ─────────────────────────────────────────────────────────────
 
+static const int NUDGE_DIRS[4][2] = {{-1, 0}, {0, -1}, {0, 1}, {1, 0}};
+static const char *const NUDGE_ICONS[4] = {"go-previous-symbolic", "go-up-symbolic", "go-down-symbolic", "go-next-symbolic"};
+
+// The arrows work on a corner once one is picked, and there is a picture to
+// count its pixels in.
+static void update_nudge(void) {
+    gboolean on = D->selected >= 0 && D->raw != NULL;
+    for (int i = 0; i < 4; i++) gtk_widget_set_sensitive(D->nudge_btn[i], on);
+    gchar *text = D->selected >= 0 ? g_strdup_printf("%s —", CORNER_LABELS[D->selected])
+                                   : g_strdup("click a corner to nudge it");
+    gtk_label_set_text(GTK_LABEL(D->nudge_label), text);
+    g_free(text);
+}
+
+static gboolean on_nudge_rested(gpointer data) {
+    (void)data;
+    D->nudge_timer = 0;
+    if (applied_is("hardware")) apply(TRUE);
+    return G_SOURCE_REMOVE;
+}
+
+// Moves the selected corner by a pixel of the camera's picture.
+static void nudge(int dir) {
+    if (D->selected < 0 || D->raw_w <= 0 || D->raw_h <= 0) return;
+    double *c = D->corners[D->selected];
+    c[0] = CLAMP(c[0] + NUDGE_DIRS[dir][0] / (double)D->raw_w, -0.2, 1.2);
+    c[1] = CLAMP(c[1] + NUDGE_DIRS[dir][1] / (double)D->raw_h, -0.2, 1.2);
+    gtk_widget_queue_draw(D->raw_area);
+    if (D->nudge_timer) g_source_remove(D->nudge_timer);
+    D->nudge_timer = g_timeout_add(400, on_nudge_rested, NULL);
+}
+
+static gboolean on_repeat(gpointer data) {
+    (void)data;
+    nudge(D->repeat_dir);
+    return G_SOURCE_CONTINUE;
+}
+
+// A pause before repeating, as a key has, so one click is one step.
+static gboolean on_repeat_start(gpointer data) {
+    (void)data;
+    D->repeat_timer = g_timeout_add(50, on_repeat, NULL);
+    return G_SOURCE_REMOVE;
+}
+
+static void stop_repeat(void) {
+    if (D->repeat_timer) g_source_remove(D->repeat_timer);
+    D->repeat_timer = 0;
+}
+
+static gboolean on_nudge_press(GtkWidget *button, GdkEventButton *event, gpointer data) {
+    (void)button;
+    if (event->button != 1 || event->type != GDK_BUTTON_PRESS) return FALSE;
+    stop_repeat();
+    D->repeat_dir = GPOINTER_TO_INT(data);
+    nudge(D->repeat_dir);
+    D->repeat_timer = g_timeout_add(400, on_repeat_start, NULL);
+    return FALSE; // the button still draws itself pressed
+}
+
+static gboolean on_nudge_release(GtkWidget *button, GdkEventButton *event, gpointer data) {
+    (void)button; (void)event; (void)data;
+    stop_repeat();
+    return FALSE;
+}
+
 static gboolean on_raw_press(GtkWidget *area, GdkEventButton *event, gpointer data) {
     (void)data;
     double x, y, w, h;
@@ -803,6 +926,13 @@ static gboolean on_raw_press(GtkWidget *area, GdkEventButton *event, gpointer da
         }
     }
     D->dragging = best;
+    if (best >= 0) {
+        D->selected = best;
+        D->grab_x = x + D->corners[best][0] * w - event->x;
+        D->grab_y = y + D->corners[best][1] * h - event->y;
+        update_nudge();
+        gtk_widget_queue_draw(area);
+    }
     return TRUE;
 }
 
@@ -812,8 +942,8 @@ static gboolean on_raw_motion(GtkWidget *area, GdkEventMotion *event, gpointer d
     if (D->dragging < 0 || !fit_rect(area, D->raw, &x, &y, &w, &h)) return FALSE;
     // A little past the picture's edge is allowed: a screen corner the camera
     // just misses is still a corner.
-    D->corners[D->dragging][0] = CLAMP((event->x - x) / w, -0.2, 1.2);
-    D->corners[D->dragging][1] = CLAMP((event->y - y) / h, -0.2, 1.2);
+    D->corners[D->dragging][0] = CLAMP((event->x + D->grab_x - x) / w, -0.2, 1.2);
+    D->corners[D->dragging][1] = CLAMP((event->y + D->grab_y - y) / h, -0.2, 1.2);
     gtk_widget_queue_draw(area);
     return TRUE;
 }
@@ -821,9 +951,10 @@ static gboolean on_raw_motion(GtkWidget *area, GdkEventMotion *event, gpointer d
 // A drop applies on its own while the machine is in hardware mode, so the
 // straightened picture beside it shows the result as it is made.
 static gboolean on_raw_release(GtkWidget *area, GdkEventButton *event, gpointer data) {
-    (void)area; (void)event; (void)data;
+    (void)event; (void)data;
     if (D->dragging < 0) return FALSE;
     D->dragging = -1;
+    gtk_widget_queue_draw(area);
     if (applied_is("hardware")) apply(TRUE);
     return TRUE;
 }
@@ -905,6 +1036,12 @@ static void on_kind_toggled(GtkToggleButton *button, gpointer data) {
     pick_changed();
 }
 
+static void on_mouse_toggled(GtkToggleButton *button, gpointer data) {
+    if (!D || !gtk_toggle_button_get_active(button)) return;
+    D->mouse = GPOINTER_TO_INT(data);
+    update_visibility();
+}
+
 static void on_device_changed(GtkComboBox *combo, gpointer data) {
     (void)combo; (void)data;
     // The combo is emptied and refilled when the cameras are listed; only
@@ -936,6 +1073,29 @@ static GtkWidget *hint_label(const char *text) {
     gtk_label_set_max_width_chars(GTK_LABEL(label), 80);
     gtk_style_context_add_class(gtk_widget_get_style_context(label), "dim-label");
     return label;
+}
+
+// A ? in a circle: the help for whatever it sits beside, in a popover when
+// clicked, so the form itself is only the form. *label_out, when asked for, is
+// the popover's text, for help that changes with the form.
+static GtkWidget *help_button(const char *text, GtkWidget **label_out) {
+    GtkWidget *button = gtk_menu_button_new();
+    gtk_button_set_relief(GTK_BUTTON(button), GTK_RELIEF_NONE);
+    gtk_button_set_image(GTK_BUTTON(button),
+                         gtk_image_new_from_icon_name("dialog-question-symbolic", GTK_ICON_SIZE_BUTTON));
+    gtk_widget_set_tooltip_text(button, "What is this?");
+    gtk_widget_set_valign(button, GTK_ALIGN_CENTER);
+    GtkWidget *label = gtk_label_new(text);
+    gtk_label_set_line_wrap(GTK_LABEL(label), TRUE);
+    gtk_label_set_xalign(GTK_LABEL(label), 0);
+    gtk_label_set_max_width_chars(GTK_LABEL(label), 50);
+    g_object_set(label, "margin", 10, NULL);
+    gtk_widget_show(label);
+    GtkWidget *popover = gtk_popover_new(button);
+    gtk_container_add(GTK_CONTAINER(popover), label);
+    gtk_menu_button_set_popover(GTK_MENU_BUTTON(button), popover);
+    if (label_out) *label_out = label;
+    return button;
 }
 
 // One labelled row: the name on the left, whatever it sets beside it.
@@ -971,8 +1131,11 @@ static GtkWidget *picture(GtkWidget *parent, const char *caption, GtkWidget **ca
     return area;
 }
 
-static GtkWidget *lens_scale(GtkWidget *parent, const char *name) {
-    GtkWidget *r = row(parent, name);
+// One of the two lens sliders, its name before it, side by side in one row.
+static GtkWidget *lens_scale(GtkWidget *r, const char *name) {
+    GtkWidget *label = gtk_label_new(name);
+    gtk_style_context_add_class(gtk_widget_get_style_context(label), "dim-label");
+    gtk_box_pack_start(GTK_BOX(r), label, FALSE, FALSE, 0);
     GtkWidget *scale = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, -0.5, 0.5, 0.005);
     gtk_scale_set_digits(GTK_SCALE(scale), 3);
     gtk_scale_set_value_pos(GTK_SCALE(scale), GTK_POS_RIGHT);
@@ -982,12 +1145,43 @@ static GtkWidget *lens_scale(GtkWidget *parent, const char *name) {
     return scale;
 }
 
+static void on_put_back(JsonObject *reply, const char *error, gpointer data) {
+    (void)reply;
+    if (!alive(data)) return;
+    gtk_dialog_set_response_sensitive(GTK_DIALOG(D->dialog), GTK_RESPONSE_CLOSE, TRUE);
+    if (error) {
+        // A second Close closes regardless.
+        gchar *msg = g_strdup_printf("Cannot put the config back: %s — Close again to leave it.", error);
+        say(msg, TRUE);
+        g_free(msg);
+        D->unkept = FALSE;
+        return;
+    }
+    gtk_widget_destroy(D->dialog);
+}
+
 static void on_response(GtkDialog *dialog, gint response, gpointer data) {
     (void)data;
     if (response == GTK_RESPONSE_APPLY) {
         apply(FALSE);
         return;
     }
+    // Close — the button, Esc or the window's own — drops a nudge still
+    // waiting, and puts back the kept config if the dialog has applied
+    // anything on its own since.
+    stop_repeat();
+    if (D->nudge_timer) g_source_remove(D->nudge_timer);
+    D->nudge_timer = 0;
+    JsonNode *kept = D->unkept && D->kept ? json_from_string(D->kept, NULL) : NULL;
+    if (kept && JSON_NODE_HOLDS_OBJECT(kept)) {
+        JsonObject *params = json_object_new();
+        json_object_set_object_member(params, "config", json_object_ref(json_node_get_object(kept)));
+        json_node_unref(kept);
+        gtk_dialog_set_response_sensitive(dialog, GTK_RESPONSE_CLOSE, FALSE);
+        core_bridge_io_request("set", params, on_put_back, GUINT_TO_POINTER(D->gen));
+        return;
+    }
+    if (kept) json_node_unref(kept);
     gtk_widget_destroy(GTK_WIDGET(dialog));
 }
 
@@ -995,6 +1189,9 @@ static void on_destroy(GtkWidget *widget, gpointer data) {
     (void)widget; (void)data;
     if (!D) return;
     if (D->timer) g_source_remove(D->timer);
+    if (D->repeat_timer) g_source_remove(D->repeat_timer);
+    if (D->nudge_timer) g_source_remove(D->nudge_timer);
+    g_free(D->kept);
     if (D->config) json_object_unref(D->config);
     g_ptr_array_unref(D->device_ids);
     g_ptr_array_unref(D->found_ids);
@@ -1018,6 +1215,7 @@ void io_dialog_show(void) {
     D = g_new0(IODialog, 1);
     D->gen = ++generation;
     D->dragging = -1;
+    D->selected = -1;
     D->applied = g_strdup("local");
     D->raw_empty = g_strdup(NO_RAW);
     D->out_empty = g_strdup("Apply to see the frame.");
@@ -1067,11 +1265,11 @@ void io_dialog_show(void) {
     gtk_style_context_add_class(gtk_widget_get_style_context(D->state_label), "dim-label");
     gtk_box_pack_start(GTK_BOX(content), D->state_label, FALSE, FALSE, 0);
 
-    gtk_box_pack_start(GTK_BOX(content),
-                       segments(MODE_LABELS, 3, D->mode_btn, G_CALLBACK(on_mode_toggled)),
-                       FALSE, FALSE, 0);
-    D->hint = hint_label(MODE_HINTS[0]);
-    gtk_box_pack_start(GTK_BOX(content), D->hint, FALSE, FALSE, 0);
+    GtkWidget *modes = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_box_pack_start(GTK_BOX(modes), segments(MODE_LABELS, 3, D->mode_btn, G_CALLBACK(on_mode_toggled)),
+                       TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(modes), help_button(MODE_HINTS[0], &D->hint), FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(content), modes, FALSE, FALSE, 0);
 
     // Pob.
     D->pob_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
@@ -1080,8 +1278,8 @@ void io_dialog_show(void) {
     D->probe_btn = gtk_button_new_with_label("Check");
     g_signal_connect(D->probe_btn, "clicked", G_CALLBACK(on_probe_clicked), NULL);
     gtk_box_pack_start(GTK_BOX(r), D->probe_btn, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(D->pob_box),
-                       hint_label("The other machine's instance address — what its toolbar badge copies and `pob status` prints. Its frame is read from there and every click and key is sent there."),
+    gtk_box_pack_start(GTK_BOX(r),
+                       help_button("The other machine's instance address — what its toolbar badge copies and `pob status` prints. Its frame is read from there and every click and key is sent there.", NULL),
                        FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(content), D->pob_box, FALSE, FALSE, 0);
 
@@ -1112,8 +1310,8 @@ void io_dialog_show(void) {
     D->screen_w = entry(r, "1920", 8, FALSE);
     gtk_box_pack_start(GTK_BOX(r), gtk_label_new("×"), FALSE, FALSE, 0);
     D->screen_h = entry(r, "1080", 8, FALSE);
-    gtk_box_pack_start(GTK_BOX(D->hw_box),
-                       hint_label("Required: the resolution of the screen the camera is looking at. The straightened frame is rendered at exactly this size, so a pixel in the frame is a pixel on that screen, and the board puts the pointer in those pixels — its SCREEN_WIDTH and SCREEN_HEIGHT must be the same."),
+    gtk_box_pack_start(GTK_BOX(r),
+                       help_button("Required: the resolution of the screen the camera is looking at. The straightened frame is rendered at exactly this size, so a pixel in the frame is a pixel on that screen, and the board puts the pointer in those pixels — its SCREEN_WIDTH and SCREEN_HEIGHT must be the same.", NULL),
                        FALSE, FALSE, 0);
 
     r = row(D->hw_box, "Output");
@@ -1127,15 +1325,10 @@ void io_dialog_show(void) {
     g_signal_connect(D->scan_btn, "clicked", G_CALLBACK(on_scan_clicked), NULL);
     gtk_box_pack_start(GTK_BOX(r), D->scan_btn, FALSE, FALSE, 0);
 
-    r = row(D->hw_box, "cmd is");
-    D->cmd_combo = gtk_combo_box_text_new();
-    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(D->cmd_combo), "GUI — Command, for a Mac behind the board");
-    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(D->cmd_combo), "CTRL — for Windows or Linux");
-    gtk_combo_box_set_active(GTK_COMBO_BOX(D->cmd_combo), 0);
-    gtk_box_pack_start(GTK_BOX(r), D->cmd_combo, TRUE, TRUE, 0);
-    gtk_box_pack_start(GTK_BOX(D->hw_box),
-                       hint_label("The board is a USB mouse and keyboard to the machine it is plugged into, and puts the pointer at the point it is sent. It needs MOUSE_ABSOLUTE=1, and the Screen above as SCREEN_WIDTH and SCREEN_HEIGHT, in its settings.toml."),
+    r = row(D->hw_box, "Mouse");
+    gtk_box_pack_start(GTK_BOX(r), segments(MOUSE_LABELS, 2, D->mouse_btn, G_CALLBACK(on_mouse_toggled)),
                        FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(r), help_button(MOUSE_HINTS[0], &D->mouse_hint), FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(content), D->hw_box, FALSE, FALSE, 0);
 
     // Calibration.
@@ -1144,6 +1337,7 @@ void io_dialog_show(void) {
     GtkWidget *title = gtk_label_new(NULL);
     gtk_label_set_markup(GTK_LABEL(title), "<b>Calibration</b>");
     gtk_box_pack_start(GTK_BOX(head), title, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(head), help_button("Put the four corners on the four corners of the screen in the camera's picture — top-left, top-right, bottom-right, bottom-left — and the picture on the right is what the agent sees. Drag a corner to move it, or click it and use the arrows to nudge it a camera pixel at a time; hold an arrow to keep going. A wide lens bows the screen's edges outward; a little negative k1 bows them back. Auto-detect finds the brightest large region, which is nearly always the screen, and is a start to nudge.", NULL), FALSE, FALSE, 0);
     D->cal_status = gtk_label_new("");
     gtk_label_set_xalign(GTK_LABEL(D->cal_status), 0);
     gtk_label_set_ellipsize(GTK_LABEL(D->cal_status), PANGO_ELLIPSIZE_END);
@@ -1166,11 +1360,21 @@ void io_dialog_show(void) {
     GtkWidget *reset = gtk_button_new_with_label("Reset");
     g_signal_connect(reset, "clicked", G_CALLBACK(on_reset_clicked), NULL);
     gtk_box_pack_start(GTK_BOX(r), reset, FALSE, FALSE, 0);
-    D->k1 = lens_scale(D->cal_box, "Lens k1");
-    D->k2 = lens_scale(D->cal_box, "Lens k2");
-    gtk_box_pack_start(GTK_BOX(D->cal_box),
-                       hint_label("Put the four corners on the four corners of the screen in the camera's picture — top-left, top-right, bottom-right, bottom-left — and the picture on the right is what the agent sees. A wide lens bows the screen's edges outward; a little negative k1 bows them back. Auto-detect finds the brightest large region, which is nearly always the screen, and is a start to nudge."),
-                       FALSE, FALSE, 0);
+    GtkWidget *arrows = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_style_context_add_class(gtk_widget_get_style_context(arrows), "linked");
+    for (int i = 0; i < 4; i++) {
+        D->nudge_btn[i] = gtk_button_new_from_icon_name(NUDGE_ICONS[i], GTK_ICON_SIZE_BUTTON);
+        g_signal_connect(D->nudge_btn[i], "button-press-event", G_CALLBACK(on_nudge_press), GINT_TO_POINTER(i));
+        g_signal_connect(D->nudge_btn[i], "button-release-event", G_CALLBACK(on_nudge_release), NULL);
+        gtk_box_pack_start(GTK_BOX(arrows), D->nudge_btn[i], FALSE, FALSE, 0);
+    }
+    gtk_box_pack_end(GTK_BOX(r), arrows, FALSE, FALSE, 0);
+    D->nudge_label = gtk_label_new("");
+    gtk_style_context_add_class(gtk_widget_get_style_context(D->nudge_label), "dim-label");
+    gtk_box_pack_end(GTK_BOX(r), D->nudge_label, FALSE, FALSE, 0);
+    r = row(D->cal_box, "Lens");
+    D->k1 = lens_scale(r, "k1");
+    D->k2 = lens_scale(r, "k2");
     gtk_box_pack_start(GTK_BOX(content), D->cal_box, FALSE, FALSE, 0);
 
     D->note = gtk_label_new("");
@@ -1182,6 +1386,7 @@ void io_dialog_show(void) {
 
     gtk_widget_show_all(D->dialog);
     update_visibility();
+    update_nudge();
 
     D->timer = g_timeout_add(REFRESH_MS, refresh_pictures, NULL);
     core_bridge_io_request("config", NULL, on_config, GUINT_TO_POINTER(D->gen));
