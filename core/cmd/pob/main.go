@@ -143,6 +143,13 @@ Commands:
   new [name]         Create an instance — its own src/ macros and logs — and make
                      it the one Pob starts next. The name is optional: without
                      one the instance goes by its id
+  autostart [instance] [on|off]
+                     Which instances start when you log in. With nothing named,
+                     lists them all with the ones that do ticked — space to
+                     tick or untick, enter to save. With an instance, on or off
+                     sets it, and nothing says whether it does. A LaunchAgent on
+                     macOS, ~/.config/autostart on Linux, the registry's Run key
+                     on Windows; ~/.pob/autostart lists the ids
   del, delete [instance…]
                      Delete instances — named, or picked from the list (space
                      to tick, a for all, enter to delete): their macros and
@@ -267,6 +274,7 @@ Examples:
   pob start --macropsl login.macro.psl   # replay that file instead
   pob restart                  # stop that run and start it again
   pob stop --all               # stop the run on every running instance
+  pob autostart pb-a703 on     # start it when you log in
   pob del pb-a703 pb-5b2c      # delete those two instances (asks first)
   pob reset                    # stop it and put the cursor back in its corner
   pob record start             # record what you do into src/main.macro.psl
@@ -362,6 +370,9 @@ func main() {
 
 	case "new":
 		cmdNew(root, strings.TrimSpace(strings.Join(args[1:], " ")))
+
+	case "autostart":
+		cmdAutostart(root, args[1:])
 
 	// del, and delete for whoever types the word out. Not rm: what this takes
 	// is an instance rather than a path, and rm reads like the one that takes a

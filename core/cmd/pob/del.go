@@ -140,6 +140,7 @@ func cmdDel(root string, opts delOptions) {
 			continue
 		}
 		fmt.Printf("Deleted instance %s.\n", info.ID)
+		forgetAutostart(root, info.ID)
 		if info.ID == current {
 			deletedCurrent = true
 		}

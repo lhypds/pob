@@ -95,6 +95,7 @@ func cmdPurge(root string, opts purgeOptions) {
 			continue
 		}
 		fmt.Printf("Deleted instance %s.\n", info.ID)
+		forgetAutostart(root, info.ID)
 		deleted++
 	}
 

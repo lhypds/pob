@@ -53,9 +53,23 @@ func chooseFromList(instances []storage.InstanceInfo, selected int, multi bool) 
 // list above and the VM list of `pob vm list` are both this, with their own question
 // over them.
 func chooseRows(question string, rows []string, selected int, multi bool) ([]int, bool) {
+	var ticked []bool
+	if multi {
+		ticked = make([]bool, len(rows))
+	}
+	return chooseTicks(question, rows, selected, ticked, true)
+}
+
+// chooseTicks is chooseRows with the ticks already set — a nil ticked is the
+// single pick. With emptyIsCursor, enter with nothing ticked picks the row
+// under the cursor, which is what a launch wants; without it, nothing ticked
+// is an answer of its own (`pob autostart`, where it means "none of them"),
+// and a digit ticks or unticks its row instead of picking it outright.
+func chooseTicks(question string, rows []string, selected int, ticked []bool, emptyIsCursor bool) ([]int, bool) {
 	if len(rows) == 0 {
 		return nil, true
 	}
+	multi := ticked != nil
 	restore, ok := rawMode(os.Stdin)
 	if !ok {
 		return nil, false
@@ -67,10 +81,6 @@ func chooseRows(question string, rows []string, selected int, multi bool) ([]int
 	out := bufio.NewWriter(os.Stdout)
 	in := bufio.NewReader(os.Stdin)
 
-	var ticked []bool
-	if multi {
-		ticked = make([]bool, len(rows))
-	}
 	fmt.Fprintf(out, "%s\r\n", question)
 	drawList(out, rows, selected, ticked, false)
 	out.Flush()
@@ -108,13 +118,15 @@ func chooseRows(question string, rows []string, selected int, multi bool) ([]int
 				ticked[i] = !all
 			}
 		case keyEnter:
-			var chosen []int
+			// Non-nil even when empty: nil is a cancel, and with
+			// emptyIsCursor off an empty pick is an answer.
+			chosen := []int{}
 			for i, on := range ticked {
 				if on {
 					chosen = append(chosen, i)
 				}
 			}
-			if len(chosen) == 0 {
+			if len(chosen) == 0 && emptyIsCursor {
 				chosen = []int{selected}
 				if multi {
 					ticked[selected] = true
@@ -126,6 +138,11 @@ func chooseRows(question string, rows []string, selected int, multi bool) ([]int
 			redraw(true)
 			return nil, true
 		default:
+			if digit >= 1 && digit <= len(rows) && multi && !emptyIsCursor {
+				selected = digit - 1
+				ticked[selected] = !ticked[selected]
+				break
+			}
 			if digit >= 1 && digit <= len(rows) {
 				selected = digit - 1
 				if multi {
