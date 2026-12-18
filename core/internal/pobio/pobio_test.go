@@ -791,3 +791,57 @@ func TestOperatorRelative(t *testing.T) {
 		t.Errorf("reset sent %v", all)
 	}
 }
+
+// A board whose firmware takes /api/screen is told Pob's screen size when its
+// own differs — or is missing — and is then moved as usual. One that refuses
+// says why, and is not moved.
+func TestOperatorSetsTheBoardsScreen(t *testing.T) {
+	cases := []struct {
+		name, status string
+		refuse       bool
+	}{
+		{"another screen", `{"device": "pico-hid", "mouse_absolute": true, "screen": [2560, 1440], "screen_set": true}`, false},
+		{"no screen yet", `{"device": "pico-hid", "mouse_absolute": false, "screen": null, "screen_set": true}`, false},
+		{"refused", `{"device": "pico-hid", "mouse_absolute": true, "screen": [2560, 1440], "screen_set": true}`, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var mu sync.Mutex
+			var screens, moves []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				mu.Lock()
+				defer mu.Unlock()
+				body, _ := io.ReadAll(req.Body)
+				switch req.URL.Path {
+				case "/api/status":
+					_, _ = io.WriteString(w, c.status)
+				case "/api/screen":
+					screens = append(screens, string(body))
+					if c.refuse {
+						http.Error(w, "Absolute positioning is off", http.StatusConflict)
+					}
+				case "/api/control":
+					moves = append(moves, string(body))
+				}
+			}))
+			defer srv.Close()
+			op := newOperator(srv.URL, false, "gui", false)
+			op.setBounds(1920, 1080)
+			err := op.moveTo(300, 20)
+			mu.Lock()
+			defer mu.Unlock()
+			if len(screens) != 1 || screens[0] != "1920x1080" {
+				t.Errorf("board was told the screen %q, want once 1920x1080", screens)
+			}
+			if c.refuse {
+				if err == nil || !strings.Contains(err.Error(), "Absolute positioning is off") || len(moves) != 0 {
+					t.Errorf("a refused screen: moveTo said %v, board saw %q", err, moves)
+				}
+				return
+			}
+			if err != nil || len(moves) != 1 || moves[0] != "mouse=MOVE_TO(300,20)" {
+				t.Errorf("moveTo said %v, board saw %q", err, moves)
+			}
+		})
+	}
+}

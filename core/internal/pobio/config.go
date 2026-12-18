@@ -266,6 +266,8 @@ func (c Config) Validate() error {
 const (
 	controlPath = "/api/control"
 	statusPath  = "/api/status"
+	// screenPath is where a board is told the screen size it positions for.
+	screenPath = "/api/screen"
 )
 
 // serverBase reduces whatever address of a Pob or a board was typed or pasted

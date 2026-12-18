@@ -29,6 +29,7 @@ import (
 type operator struct {
 	url    string // where commands are POSTed; "" for none
 	status string // a board's /api/status, asked before it is moved; "" for a Pob
+	screen string // a board's /api/screen, where it is told the screen size
 	pob    bool   // the target is another Pob: it draws its own cursor and takes drag= whole
 	// relative: the board is moved by MOVE(dx,dy) rather than MOVE_TO. The
 	// cursor kept here is then a guess — the target's acceleration, and its
@@ -74,6 +75,7 @@ func newOperator(base string, pob bool, cmdKey string, relative bool) *operator 
 		o.url = base + controlPath
 		if !pob {
 			o.status = base + statusPath
+			o.screen = base + screenPath
 		}
 	}
 	return o
@@ -257,11 +259,42 @@ func (o *operator) askBoard(w, h int) error {
 	if err != nil {
 		return err
 	}
+	// Firmware that takes /api/screen is told the size rather than asked to
+	// have it edited in: Screen here is the one that counts.
+	if st.ScreenSet && (!st.MouseAbsolute || len(st.Screen) != 2 || st.Screen[0] != w || st.Screen[1] != h) {
+		return o.setBoardScreen(w, h)
+	}
 	if !st.MouseAbsolute {
 		return fmt.Errorf("the board does not position absolutely: put MOUSE_ABSOLUTE=1, SCREEN_WIDTH=%d and SCREEN_HEIGHT=%d in its settings.toml, update its boot.py and code.py, then unplug and replug it", w, h)
 	}
 	if len(st.Screen) != 2 || st.Screen[0] != w || st.Screen[1] != h {
-		return fmt.Errorf("the board's screen is %s but the Screen set here is %dx%d: they must be the same — change SCREEN_WIDTH and SCREEN_HEIGHT on the board, or Screen here", screenText(st.Screen), w, h)
+		return fmt.Errorf("the board's screen is %s but the Screen set here is %dx%d: they must be the same — update the board's firmware so Pob sets it, change SCREEN_WIDTH and SCREEN_HEIGHT on the board, or change Screen here", screenText(st.Screen), w, h)
+	}
+	return nil
+}
+
+// setBoardScreen tells the board the screen size MOVE_TO's points are pixels
+// of. It takes it at once, and keeps it in its settings.toml.
+func (o *operator) setBoardScreen(w, h int) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, o.screen, strings.NewReader(fmt.Sprintf("%dx%d", w, h)))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "text/plain")
+	resp, err := o.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+	if resp.StatusCode != http.StatusOK {
+		msg := strings.TrimSpace(string(body))
+		if msg == "" {
+			msg = resp.Status
+		}
+		return fmt.Errorf("the board did not take the screen size %dx%d: %s", w, h, msg)
 	}
 	return nil
 }
@@ -272,6 +305,8 @@ type boardState struct {
 	Screen        []int `json:"screen"`
 	Drag          bool  `json:"drag"`
 	DragPath      bool  `json:"drag_path"`
+	// ScreenSet: it takes POST /api/screen.
+	ScreenSet bool `json:"screen_set"`
 }
 
 // boardStatus asks the board for its status. Whatever it answers settles
