@@ -76,6 +76,13 @@ struct InstanceContentView: View {
     /// behind it — IO set to another Pob or to a camera. See IOFrameView.
     private var isRemote: Bool { bridge.ioMode != "local" }
 
+    /// How far the dot sits in from the top-right corner: tucked under the
+    /// system's camera dot when the hardware webcam is on in fullscreen.
+    private var menuDotInset: CGFloat {
+        isFullscreen && bridge.ioMode == "hardware"
+            ? PobInstance.MenuDot.cameraInset : PobInstance.MenuDot.inset
+    }
+
     var body: some View {
         ZStack {
             if isRemote {
@@ -176,8 +183,8 @@ struct InstanceContentView: View {
                 }
                     .frame(width: PobInstance.MenuDot.hit, height: PobInstance.MenuDot.hit)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                    .padding(.trailing, PobInstance.MenuDot.inset - PobInstance.MenuDot.hit / 2)
-                    .padding(.top, PobInstance.MenuDot.inset - PobInstance.MenuDot.hit / 2)
+                    .padding(.trailing, menuDotInset - PobInstance.MenuDot.hit / 2)
+                    .padding(.top, menuDotInset - PobInstance.MenuDot.hit / 2)
             }
 
             Color.white

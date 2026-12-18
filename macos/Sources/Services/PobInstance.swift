@@ -350,6 +350,12 @@ final class PobInstance: NSObject, ObservableObject {
     /// the window is dragged by it as well as pressed.
     enum MenuDot {
         static let inset: CGFloat = 14
+        /// Fullscreen over a hardware frame: the webcam is on, and macOS draws
+        /// its green camera-in-use dot over the display's top-right corner.
+        /// Nudged down and left a touch so that dot covers this one whole,
+        /// rather than the corner wearing two dots side by side. Nothing else
+        /// reads this position: a remote fullscreen window takes every click.
+        static let cameraInset: CGFloat = 16
         static let diameter: CGFloat = 5
         static let hit: CGFloat = 20
     }
