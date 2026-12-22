@@ -631,7 +631,9 @@ final class CoreBridge: ObservableObject {
             respondError(id: id, message: "A drag path needs at least two points")
             return
         }
-        Task {
+        // Captured by value: Swift 5.9 will not let a concurrent closure read
+        // the vars themselves.
+        Task { [pixels, times] in
             guard let ctx = await self.currentContext() else {
                 self.respondError(id: id, message: "No window available to map screenshot coordinates")
                 return

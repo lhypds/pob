@@ -512,7 +512,9 @@ final class PobInstance: NSObject, ObservableObject {
         if let container = window.standardWindowButton(.closeButton)?.superview?.superview,
            container !== window.contentView?.superview {
             if #available(macOS 14.0, *) {
-                container.clipsToBounds = true
+                // By key: the macOS 13 SDK (Command Line Tools 14.3) does not
+                // declare NSView.clipsToBounds, though the property is there.
+                container.setValue(true, forKey: "clipsToBounds")
             } else {
                 container.layer?.masksToBounds = true
             }
