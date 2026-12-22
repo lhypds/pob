@@ -59,7 +59,7 @@ instead; either way `~/.pob` is untouched. See [CLI](docs/Pob/07_CLI.md).
 Clone it and `cd` into the repo.  
 
 ```
-./setup.sh      # select your OS, check toolchains, build core + shell
+./setup.sh      # detect your OS, check toolchains, build core + shell
 ./launch.sh     # pick the instance(s) and run them
 ```
 
