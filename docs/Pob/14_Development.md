@@ -7,6 +7,24 @@ Tools (Swift) on macOS, GTK 3 development libraries on Linux (see
 [linux-x11/README.md](../../linux-x11/README.md)), or the .NET 8 SDK on Windows
 (see [win/README.md](../../win/README.md)).
 
+On macOS the Swift has to be 5.9 or newer — the tools version in
+`macos/Package.swift` — which means Xcode 15 or its Command Line Tools, and so
+macOS 13.5 or later. The same holds on an Intel Mac as on Apple Silicon; what
+differs is that an Intel Mac is likelier to be on macOS 13, where
+`xcode-select --install` stops at Xcode 14.3.1's Swift 5.8. With that Swift,
+`swift build` fails before it reads the manifest, with xcrun unable to look up
+`PlatformPath` from the Command Line Tools: the tools have no Platforms folder,
+and SwiftPM 5.8 asks for one and gives up when it is not there. `setup.sh`
+checks the version and says so. The way out is a newer toolchain: on macOS
+13.5 – 13.x, "Command Line Tools for Xcode 15.2" from
+[developer.apple.com/download/all](https://developer.apple.com/download/all/)
+(or Xcode 15.2 itself, then `sudo xcode-select -s
+/Applications/Xcode.app/Contents/Developer`); on 13.0 – 13.4, update macOS
+first. Installing full Xcode 14.3.1 cures the xcrun error but not the Swift,
+which still cannot read a 5.9 manifest. With a Swift 5.9 or later and only the
+Command Line Tools, the build warns `could not determine XCTest paths` and
+goes on; it is only tests that would need them.
+
 ```
 ./setup.sh      # select your OS (recorded in the SYSTEM file), then
                 # check toolchains and build core + that OS shell

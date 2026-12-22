@@ -56,7 +56,10 @@ instead; either way `~/.pob` is untouched. See [CLI](docs/Pob/07_CLI.md).
 
 2. From the repository  
 
-Clone it and `cd` into the repo.  
+Clone it and `cd` into the repo. You need Go and the shell's toolchain — on
+macOS that is Swift 5.9 or newer (Xcode 15 or its Command Line Tools, so macOS
+13.5 or later, on Intel as on Apple Silicon); see
+[Development](docs/Pob/14_Development.md).  
 
 ```
 ./setup.sh      # select your OS, check toolchains, build core + shell
