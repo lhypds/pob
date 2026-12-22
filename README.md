@@ -62,7 +62,7 @@ macOS that is Swift 5.9 or newer (Xcode 15 or its Command Line Tools, so macOS
 [Development](docs/Pob/14_Development.md).  
 
 ```
-./setup.sh      # select your OS, check toolchains, build core + shell
+./setup.sh      # detect your OS, check toolchains, build core + shell
 ./launch.sh     # pick the instance(s) and run them
 ```
 

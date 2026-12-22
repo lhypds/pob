@@ -26,8 +26,9 @@ Command Line Tools, the build warns `could not determine XCTest paths` and
 goes on; it is only tests that would need them.
 
 ```
-./setup.sh      # select your OS (recorded in the SYSTEM file), then
-                # check toolchains and build core + that OS shell
+./setup.sh      # detect your OS (recorded in the SYSTEM file), then
+                # check toolchains and build core + that OS shell;
+                # ./setup.sh linux-x11 forces a choice
 ./launch.sh     # build, pick the instance(s), run
 ./restart.sh    # rebuild and relaunch in the background (logs to ~/.pob/app.log);
                 # on macOS: build, install, and bring back the instances that
@@ -48,8 +49,9 @@ install and a downloaded one are the same install. `--prefix` and `--bin`
 override either destination. `uninstall.sh` is `install.sh --uninstall`, and
 removes only a `pob` link that points into the install it is taking off.
 
-The root scripts are dispatchers: `setup.sh` writes your choice (`macos` or
-`linux-x11`) to the `SYSTEM` file, and the others read it and forward to the
+The root scripts are dispatchers: `setup.sh` writes the detected OS (`macos` or
+`linux-x11`, from `uname`; pass one as an argument to override, and it asks
+only when `uname` is neither) to the `SYSTEM` file, and the others read it and forward to the
 matching folder's script (`macos/*.sh` or `linux-x11/*.sh`), which can also
 be run directly.
 
