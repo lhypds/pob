@@ -17,6 +17,9 @@ final class PobInstance: NSObject, ObservableObject {
     let mouse: MouseService
     let bridge: CoreBridge
     let recorder: UserMacroRecorder
+    /// Tells the core when the person at the machine uses it; started with
+    /// the core it reports to.
+    private var userInput: UserInputMonitor?
     let carry: CarryService
 
     private(set) weak var window: NSWindow?
@@ -54,6 +57,9 @@ final class PobInstance: NSObject, ObservableObject {
         // the few moments before the app quits.
         guard SettingsService.holdsInstanceLock else { return }
         bridge.start()
+        let monitor = UserInputMonitor { [weak bridge] in bridge?.userInput() }
+        monitor.start()
+        userInput = monitor
     }
 
     deinit {
@@ -65,6 +71,7 @@ final class PobInstance: NSObject, ObservableObject {
     }
 
     func shutdown() {
+        userInput?.stop()
         clickThroughPoll?.invalidate()
         clickThroughPoll = nil
         carry.setEnabled(false)

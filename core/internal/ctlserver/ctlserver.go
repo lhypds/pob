@@ -58,6 +58,8 @@ type Server struct {
 	br     *bridge.Bridge
 	psl    psl.Compiler
 	io     *pobio.Manager
+	// lock reports the machine's lock as this instance sees it; see SetLock.
+	lock func() string
 
 	server *http.Server
 	port   int
@@ -77,6 +79,10 @@ const idleAfter = 90 * time.Second
 func New(cfg *config.Config, store *storage.Storage, runner *agent.Runner, mcp *mcpserver.Server, pob *server.Server, br *bridge.Bridge, compiler psl.Compiler) *Server {
 	return &Server{cfg: cfg, store: store, runner: runner, mcp: mcp, pob: pob, br: br, psl: compiler}
 }
+
+// SetLock gives the server the machine's lock to report in /status: "held",
+// who else has it, or "" when it is free.
+func (s *Server) SetLock(status func() string) { s.lock = status }
 
 // Start binds an ephemeral localhost port, advertises it in instance.json and
 // serves in a background goroutine.
@@ -225,6 +231,9 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"mcp":       s.mcpInfo(),
 		"server":    s.pobServerInfo(),
 		"stream":    s.streamInfo(),
+	}
+	if s.lock != nil {
+		status["lock"] = s.lock()
 	}
 	if s.io != nil {
 		status["io"] = s.io.State()

@@ -125,6 +125,14 @@ public static class CoreBridge
         Notify("run.stop", new Dictionary<string, object?>());
     }
 
+    // The person at the machine pressed something Pob did not synthesise: the
+    // core stops a macro that is operating this machine and writes the moment
+    // down for the other instances on it. See UserInputMonitor.
+    public static void UserInput()
+    {
+        Notify("user.input", new Dictionary<string, object?>());
+    }
+
     public static void RecordingChanged(bool recording)
     {
         Notify("recording.changed", new Dictionary<string, object?> { ["recording"] = recording });

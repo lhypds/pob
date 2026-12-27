@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"sync"
+	"time"
 
 	"pob/core/internal/ipc"
 )
@@ -22,7 +23,61 @@ type Bridge struct {
 
 	ioMu sync.RWMutex
 	io   IO
+	gate Gate
 }
+
+// Gate is what stands in front of every operation this machine's own shell is
+// asked to make: the lock all the Pob instances on it share (internal/oplock),
+// since they share its one pointer and its one keyboard focus. Reserve takes
+// or renews that lock for the caller, waiting up to wait for one that is
+// taken, and answers an error naming the holder when it cannot be had. Touch
+// renews it without taking it.
+type Gate interface {
+	Reserve(kind string, wait time.Duration) error
+	Touch()
+}
+
+// SetGate installs the gate. Without one — a test — nothing is asked.
+func (b *Bridge) SetGate(gate Gate) {
+	b.ioMu.Lock()
+	b.gate = gate
+	b.ioMu.Unlock()
+}
+
+// Local reports whether operations go to this machine's own shell, which is
+// when they need the machine's lock. With a remote in place they are another
+// machine's clicks, and that machine's lock to mind.
+func (b *Bridge) Local() bool { return b.remote() == nil }
+
+// Reserve takes the machine's lock for an operation about to be made, waiting
+// up to wait for another instance — or the person at the machine — to be done
+// with it. kind says who is asking, for whoever is kept waiting in turn. The
+// operations below ask for themselves and do not wait; a caller that would
+// rather wait than fail asks first, here.
+func (b *Bridge) Reserve(kind string, wait time.Duration) error {
+	b.ioMu.RLock()
+	gate := b.gate
+	b.ioMu.RUnlock()
+	if gate == nil || !b.Local() {
+		return nil
+	}
+	return gate.Reserve(kind, wait)
+}
+
+// KeepReserved renews a lock this instance already has, for a caller that is
+// looking rather than acting: a client that takes a screenshot between two
+// clicks is still in the middle of something.
+func (b *Bridge) KeepReserved() {
+	b.ioMu.RLock()
+	gate := b.gate
+	b.ioMu.RUnlock()
+	if gate != nil && b.Local() {
+		gate.Touch()
+	}
+}
+
+// operate is Reserve as the operations themselves ask it: now or not at all.
+func (b *Bridge) operate() error { return b.Reserve("operation", 0) }
 
 // IO is where perception and operation go instead of the shell while a remote
 // is in place — another Pob, or a camera and a board (see internal/pobio). The
@@ -211,6 +266,9 @@ func (b *Bridge) ResetCursor() (Point, error) {
 	if io := b.remote(); io != nil {
 		return io.ResetCursor()
 	}
+	if err := b.operate(); err != nil {
+		return Point{}, err
+	}
 	result, err := b.ipc.Call("cursor.reset", nil)
 	return pointFrom(result), err
 }
@@ -218,6 +276,13 @@ func (b *Bridge) ResetCursor() (Point, error) {
 func (b *Bridge) MoveCursor(dx, dy float64) (Point, error) {
 	if io := b.remote(); io != nil {
 		return io.MoveCursor(dx, dy)
+	}
+	// A move of nothing is how the position is asked for (see CursorPosition),
+	// and asking is not operating.
+	if dx != 0 || dy != 0 {
+		if err := b.operate(); err != nil {
+			return Point{}, err
+		}
 	}
 	result, err := b.ipc.Call("cursor.move", map[string]any{"dx": dx, "dy": dy})
 	return pointFrom(result), err
@@ -250,6 +315,9 @@ func (b *Bridge) Click() (Point, error) {
 	if io := b.remote(); io != nil {
 		return io.Click()
 	}
+	if err := b.operate(); err != nil {
+		return Point{}, err
+	}
 	result, err := b.ipc.Call("mouse.click", nil)
 	return pointFrom(result), err
 }
@@ -258,6 +326,9 @@ func (b *Bridge) RightClick() (Point, error) {
 	if io := b.remote(); io != nil {
 		return io.RightClick()
 	}
+	if err := b.operate(); err != nil {
+		return Point{}, err
+	}
 	result, err := b.ipc.Call("mouse.rightClick", nil)
 	return pointFrom(result), err
 }
@@ -265,6 +336,9 @@ func (b *Bridge) RightClick() (Point, error) {
 func (b *Bridge) DoubleClick() (Point, error) {
 	if io := b.remote(); io != nil {
 		return io.DoubleClick()
+	}
+	if err := b.operate(); err != nil {
+		return Point{}, err
 	}
 	result, err := b.ipc.Call("mouse.doubleClick", nil)
 	return pointFrom(result), err
@@ -340,6 +414,9 @@ func (b *Bridge) Drag(dx, dy float64, timing DragTiming) (Point, error) {
 	if io := b.remote(); io != nil {
 		return io.Drag(dx, dy, timing)
 	}
+	if err := b.operate(); err != nil {
+		return Point{}, err
+	}
 	result, err := b.ipc.Call("mouse.drag", map[string]any{
 		"dx": dx, "dy": dy, "hold": timing.Hold, "stay": timing.Stay,
 	})
@@ -353,6 +430,9 @@ func (b *Bridge) Drag(dx, dy float64, timing DragTiming) (Point, error) {
 func (b *Bridge) DragPath(path string) (Point, error) {
 	if io := b.remote(); io != nil {
 		return io.DragPath(path)
+	}
+	if err := b.operate(); err != nil {
+		return Point{}, err
 	}
 	result, err := b.ipc.Call("mouse.dragPath", map[string]any{"path": path})
 	return pointFrom(result), err
@@ -372,6 +452,9 @@ func (b *Bridge) Scroll(dx, dy int) (Point, error) {
 	if io := b.remote(); io != nil {
 		return io.Scroll(dx, dy)
 	}
+	if err := b.operate(); err != nil {
+		return Point{}, err
+	}
 	result, err := b.ipc.Call("mouse.scroll", map[string]any{"dx": dx, "dy": dy})
 	return pointFrom(result), err
 }
@@ -380,6 +463,9 @@ func (b *Bridge) TypeText(text string) error {
 	if io := b.remote(); io != nil {
 		return io.TypeText(text)
 	}
+	if err := b.operate(); err != nil {
+		return err
+	}
 	_, err := b.ipc.Call("keyboard.type", map[string]any{"text": text})
 	return err
 }
@@ -387,6 +473,9 @@ func (b *Bridge) TypeText(text string) error {
 func (b *Bridge) KeyPress(key string) error {
 	if io := b.remote(); io != nil {
 		return io.KeyPress(key)
+	}
+	if err := b.operate(); err != nil {
+		return err
 	}
 	_, err := b.ipc.Call("keyboard.keyPress", map[string]any{"key": key})
 	return err

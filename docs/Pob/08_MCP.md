@@ -227,6 +227,14 @@ Keyboard and timing:
 | `sleep` | `seconds`: number | Pause to let the UI settle — fractions are fine, `0.25` is a quarter of a second. Capped at 10 s. |
 
 
+Several instances can run on one machine, and they share its pointer and its
+keyboard, so one operates at a time — see [Lock](19_Lock.md). A tool that acts
+takes the machine's lock and keeps it for `operation_lease` seconds after the
+client's last call; while another instance has it, or the person at the machine
+is using it, the tool waits up to 30 seconds and then answers with an error
+saying who is in the way. `take_screenshot`, `get_cursor_position` and `sleep`
+never wait.
+
 While the record button (⏺) is on, tool calls made over MCP are appended to `src/main.macro.psl`
 alongside the actions the AI and your own hand perform — see
 [Macro PSL](03_Macro%20PSL.md).

@@ -8,6 +8,8 @@
   "editor": "system",
   "terminal": "iterm2",
   "stop_hook": "",
+  "user_idle": 3,
+  "operation_lease": 10,
   "fullscreen": false,
   "mcp": true,
   "mcp_port": 8032,

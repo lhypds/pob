@@ -248,6 +248,13 @@ final class CoreBridge: ObservableObject {
         notify(method: "ui.state", params: state)
     }
 
+    /// The person at the machine pressed something Pob did not post. The core
+    /// stops a macro that is operating this machine, and writes the moment
+    /// down for the other instances on it. See UserInputMonitor.
+    func userInput() {
+        notify(method: "user.input", params: [:])
+    }
+
     // MARK: - Message plumbing
 
     private func notify(method: String, params: [String: Any]) {

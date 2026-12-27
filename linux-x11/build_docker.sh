@@ -68,7 +68,7 @@ docker run --rm --platform "linux/$ARCH" \
         set -e
         apt-get update -qq >/dev/null 2>&1
         apt-get install -y -qq gcc make pkg-config \
-            libgtk-3-dev libjson-glib-dev libx11-dev libxtst-dev >/dev/null 2>&1
+            libgtk-3-dev libjson-glib-dev libx11-dev libxtst-dev libxi-dev >/dev/null 2>&1
         make clean >/dev/null
         make POB_VERSION="$POB_VERSION"
     '

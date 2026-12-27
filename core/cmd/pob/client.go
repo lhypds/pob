@@ -169,6 +169,18 @@ func showStatus(inst *Instance) {
 		fmt.Printf("Executing:  %s\n", yesNo(executing))
 	}
 	fmt.Printf("Recording:  %s\n", yesNo(recording))
+	// The lock all the instances on this machine share — one operates at a
+	// time. Left out by an instance from before there was one.
+	if lock, known := status["lock"].(string); known {
+		switch lock {
+		case "":
+			fmt.Printf("Lock:       free\n")
+		case "held":
+			fmt.Printf("Lock:       held by this instance\n")
+		default:
+			fmt.Printf("Lock:       held by %s\n", lock)
+		}
+	}
 	// The two the terminal can set and nothing else reports back. They are the
 	// instance's own file rather than anything in the answer above — the shell
 	// owns them and writes them there — so they are printed beside it rather

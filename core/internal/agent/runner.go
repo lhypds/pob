@@ -14,6 +14,7 @@ import (
 	"pob/core/internal/applog"
 	"pob/core/internal/bridge"
 	"pob/core/internal/config"
+	"pob/core/internal/oplock"
 	"pob/core/internal/psl"
 	"pob/core/internal/storage"
 )
@@ -29,12 +30,86 @@ type Runner struct {
 	done           chan struct{}
 	running        bool
 	currentSession string
+	// lock is the machine's lock (internal/oplock), nil in a test. holding is
+	// whether the macro running now has it: one waiting its turn does not yet,
+	// and one replayed on another machine through IO never asks.
+	lock    *oplock.Lock
+	holding bool
+	// heldSince is when the turn was taken; see startGesture.
+	heldSince time.Time
 
 	recording atomic.Bool
 }
 
 func NewRunner(cfg *config.Config, store *storage.Storage, compiler psl.Compiler, br *bridge.Bridge) *Runner {
 	return &Runner{cfg: cfg, store: store, psl: compiler, br: br}
+}
+
+// SetLock gives the runner the lock every instance on this machine shares. A
+// macro takes it before its first statement and keeps it to its last, so two
+// instances told to run at once run one after the other.
+func (r *Runner) SetLock(lock *oplock.Lock) { r.lock = lock }
+
+// UserInput is the shell saying the person at the machine has just used it —
+// a click, a key, a turn of the wheel that Pob did not post. A macro that is
+// operating this machine stops: the pointer it clicks with and the focus it
+// types into are the ones the person has just taken back, and neither can be
+// shared. One still waiting its turn goes on waiting, and one replayed on
+// another machine through IO is no concern of this one's user.
+func (r *Runner) UserInput() {
+	r.mu.Lock()
+	holding := r.running && r.holding && time.Since(r.heldSince) >= startGesture
+	r.mu.Unlock()
+	if !holding {
+		return
+	}
+	if _, stopped := r.requestStop("user input"); stopped {
+		applog.Log("Macro stopped: the user is operating the machine")
+	}
+}
+
+// startGesture is how long after a macro's turn begins real input is taken for
+// the press that started it rather than for the user taking the machine back.
+// The shell reports a press and the request to run arrives by different
+// routes — a key that starts a macro can be heard of after the macro it
+// started — and a macro stopped by its own Play button never runs at all.
+const startGesture = time.Second
+
+// takeTurn waits for the machine's lock before a macro's first statement, and
+// answers false when the macro was stopped before its turn came.
+func (r *Runner) takeTurn(ctx context.Context) bool {
+	if r.lock == nil || !r.br.Local() {
+		return true
+	}
+	waited := false
+	err := r.lock.Acquire(ctx, "macro", func(holder oplock.Info) {
+		waited = true
+		r.store.LogInstancef("MACRO WAITING", "for=%q lock=%q", holder.String(), r.lock.Path())
+		applog.Logf("Macro waiting: %s is operating this machine", holder)
+	})
+	if err != nil {
+		r.store.LogInstancef("MACRO NOT STARTED", "reason=%q", "stopped while waiting for the machine's lock")
+		return false
+	}
+	if waited {
+		r.store.LogInstance("MACRO WAIT END", "the machine's lock is free")
+	}
+	r.mu.Lock()
+	r.holding = true
+	r.heldSince = time.Now()
+	r.mu.Unlock()
+	return true
+}
+
+// endTurn gives the lock back, if this macro had it.
+func (r *Runner) endTurn() {
+	r.mu.Lock()
+	holding := r.holding
+	r.holding = false
+	r.mu.Unlock()
+	if holding {
+		r.lock.Release()
+	}
 }
 
 func (r *Runner) SetRecording(recording bool) {
@@ -197,6 +272,13 @@ func (r *Runner) RunMacroFile(path string) bool {
 		defer r.finish()
 		r.br.NotifyExecutionState(true)
 		defer r.br.NotifyExecutionState(false)
+		// One instance operates the machine at a time. The window already shows
+		// the macro as running while it waits, which is what leaves the Stop
+		// button there to call the wait off with.
+		if !r.takeTurn(ctx) {
+			return
+		}
+		defer r.endTurn()
 		r.runMacro(ctx, path)
 	}()
 	return true

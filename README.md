@@ -147,6 +147,7 @@ Documentation
 | [Development](docs/Pob/14_Development.md) | Building, the dev scripts, and cutting a release |
 | [VMWare](docs/Pob/15_VMWare.md) | Running and driving the Windows shell in a VM, from a Mac |
 | [Microsandbox](docs/Pob/16_Microsandbox.md) | `pob launch --msb` — Pob on a Linux microVM of its own, with Firefox in it and a copy of this machine's `~/.pob` |
+| [Lock](docs/Pob/19_Lock.md) | Several instances on one machine: the lock that has them operate one at a time, and what the person at the machine does to it |
 | [Stream](docs/Pob/17_Stream.md) | The toolbar's Stream button: what Pob frames as live video, for VLC |
 | [IO](docs/Pob/18_IO.md) | The toolbar's IO button: another Pob's view and control, or a webcam and a pico-hid board, with the camera's calibration |
 

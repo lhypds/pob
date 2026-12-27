@@ -23,6 +23,11 @@ type Status struct {
 	Executing bool   `json:"executing"`
 	Session   string `json:"session"`
 	Recording bool   `json:"recording"`
+	// Lock is the lock every Pob instance on the machine shares, since they
+	// share its pointer and keyboard: "held" when this instance has it, who
+	// does when another has — or "the user", while the person at the machine
+	// is using it — and empty when it is free.
+	Lock string `json:"lock,omitempty"`
 	// MCP is every address the MCP server answers on while it runs, empty when
 	// it is stopped. More than one when it is bound to every interface, which
 	// is also the case where this page is the thing that says so.

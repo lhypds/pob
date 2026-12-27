@@ -17,6 +17,10 @@ void core_bridge_run_macro(void);
 void core_bridge_stop_execution(void);
 void core_bridge_recording_changed(gboolean recording);
 void core_bridge_take_screenshot(void);
+// The person at the machine pressed something Pob did not synthesise: the
+// core stops a macro that is operating this machine and writes the moment down
+// for the other instances on it. See user_input.c.
+void core_bridge_user_input(void);
 void core_bridge_toggle_stream(void);
 
 // A question for the Go core from the IO dialog — its config, a camera picture,

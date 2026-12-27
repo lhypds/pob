@@ -193,6 +193,10 @@ void core_bridge_recording_changed(gboolean recording) {
     notify("recording.changed", add_recording, GINT_TO_POINTER(recording));
 }
 
+void core_bridge_user_input(void) {
+    notify("user.input", add_nothing, NULL);
+}
+
 // Toolbar screenshot button: the Go core flashes, captures and saves the
 // shot, and records a takeScreenshot() macro line while recording.
 void core_bridge_take_screenshot(void) {

@@ -52,6 +52,8 @@ var defaults = map[string]any{
 	"editor":              "system",
 	"terminal":            "system",
 	"stop_hook":           "",
+	"user_idle":           3,
+	"operation_lease":     10,
 	"fullscreen":          false,
 	"server":              true,
 	"server_port":         server.DefaultPort,
@@ -387,6 +389,18 @@ func (c *Config) intVal(key string, fallback, minimum int) int {
 	}
 	return fallback
 }
+
+// UserIdle is how many seconds the person at the machine has to have left the
+// mouse and keyboard alone before an instance may operate it — and so how long
+// a macro started by hand waits before its first statement on a shell that
+// sees the click that started it. Zero turns the wait off; real input still
+// stops a macro that is running.
+func (c *Config) UserIdle() float64 { return c.floatVal("user_idle", 3, 0, 600) }
+
+// OperationLease is how many seconds an MCP client, the `pob` CLI or a browser
+// on the Pob server keeps the machine's lock after its last operation: the time
+// it has to make its next move before another instance may make one instead.
+func (c *Config) OperationLease() float64 { return c.floatVal("operation_lease", 10, 1, 600) }
 
 func (c *Config) StopHook() string { v, _ := c.readSettings()["stop_hook"].(string); return v }
 

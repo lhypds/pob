@@ -62,9 +62,9 @@ Requirements
 - Build dependencies:
 
 ```
-Debian/Ubuntu: sudo apt install build-essential libgtk-3-dev libjson-glib-dev libx11-dev libxtst-dev
-Fedora:        sudo dnf install gcc make gtk3-devel json-glib-devel libX11-devel libXtst-devel
-Arch:          sudo pacman -S base-devel gtk3 json-glib libx11 libxtst
+Debian/Ubuntu: sudo apt install build-essential libgtk-3-dev libjson-glib-dev libx11-dev libxtst-dev libxi-dev
+Fedora:        sudo dnf install gcc make gtk3-devel json-glib-devel libX11-devel libXtst-devel libXi-devel
+Arch:          sudo pacman -S base-devel gtk3 json-glib libx11 libxtst libxi
 ```
 
 - Go (for the shared core).

@@ -11,6 +11,7 @@
 #include "io_dialog.h"
 #include "mouse_service.h"
 #include "settings_service.h"
+#include "user_input.h"
 
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
@@ -1823,6 +1824,7 @@ static void on_activate(GtkApplication *app, gpointer data) {
     app_logger_event(g_state.is_fullscreen ? "Pob started (fullscreen)" : "Pob started");
     mouse_service_init();
     core_bridge_start();
+    user_input_init();
 }
 
 static void on_shutdown(GApplication *app, gpointer data) {
@@ -1832,6 +1834,7 @@ static void on_shutdown(GApplication *app, gpointer data) {
         g_source_remove(save_frame_timeout);
         save_frame_now(NULL);
     }
+    user_input_shutdown();
     core_bridge_stop();
     mouse_service_shutdown();
     // The other half of "Pob started": app.log is the record of the app coming

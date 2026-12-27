@@ -26,6 +26,7 @@ import (
 	"pob/core/internal/ctlserver"
 	"pob/core/internal/ipc"
 	"pob/core/internal/mcpserver"
+	"pob/core/internal/oplock"
 	"pob/core/internal/pobio"
 	"pob/core/internal/psl"
 	"pob/core/internal/storage"
@@ -88,6 +89,28 @@ func main() {
 	// what Pob works with — psl falls back to the home directory itself.
 	compiler := psl.Compiler{Binary: cfg.PSLBinary(), Dir: *root}
 	runner := agent.NewRunner(cfg, store, compiler, br)
+
+	// Every instance on this machine clicks with its one pointer and types
+	// into its one focus, so one operates at a time (internal/oplock). The
+	// lock is the machine's and not a root's: it sits in ~/.pob whatever
+	// --root says, or two instances started with different roots would each
+	// believe they had the machine to themselves.
+	lockDir, err := oplock.DefaultDir()
+	if err != nil {
+		lockDir = *root
+	}
+	lock := oplock.New(lockDir, instanceID)
+	lock.UserIdle = time.Duration(cfg.UserIdle() * float64(time.Second))
+	lock.Lease = time.Duration(cfg.OperationLease() * float64(time.Second))
+	runner.SetLock(lock)
+	br.SetGate(lock)
+	// The shell saw input Pob did not post: the person at the machine is using
+	// it. Written down for every instance to see, and the end of a macro of
+	// this one's that was operating it.
+	client.Handle("user.input", func(params map[string]any) {
+		lock.UserInput()
+		runner.UserInput()
+	})
 
 	client.Handle("run.macro", func(params map[string]any) {
 		runner.RunMacro()
@@ -164,6 +187,7 @@ func main() {
 			Root:      cfg.Root,
 			PSL:       compiler.Describe(),
 			Executing: runner.Running(),
+			Lock:      lockStatus(lock),
 			Session:   runner.CurrentSession(),
 			Recording: runner.Recording(),
 			ViewFPS:   cfg.ViewFPS(),
@@ -233,6 +257,7 @@ func main() {
 	// runs, on an ephemeral port advertised in <instance>/instance.json.
 	ctl := ctlserver.New(cfg, store, runner, mcp, srv, br, compiler)
 	ctl.SetIO(io)
+	ctl.SetLock(func() string { return lockStatus(lock) })
 	_ = ctl.Start()
 
 	applog.Eventf("pob-core started (instance %s)", store.InstanceID())
@@ -252,6 +277,7 @@ func main() {
 			applog.Eventf("pob-core stopping (instance %s, %s)", store.InstanceID(), reason)
 			ctl.Stop()
 			srv.Stop()
+			lock.Close()
 			io.Close()
 			store.WriteInstanceEnd()
 			store.LogInstancef("INSTANCE STOP", "id=%s pid=%d reason=%q", store.InstanceID(), os.Getpid(), reason)
@@ -270,6 +296,19 @@ func main() {
 	// Blocks until stdin closes — i.e. the shell exits — then we exit too.
 	client.Run()
 	stopInstance("shell disconnected")
+}
+
+// lockStatus is the machine's lock as this instance sees it, for the status
+// page: "held" when it is this instance's, who has it when it is not, and ""
+// when it is free.
+func lockStatus(lock *oplock.Lock) string {
+	if lock.Held() {
+		return "held"
+	}
+	if holder, ok := lock.Holder(); ok {
+		return holder.String()
+	}
+	return ""
 }
 
 // maxPortSlots is how many slots pickPortSlot tries — far more instances than

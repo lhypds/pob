@@ -651,6 +651,20 @@ func toolDefinitions() []any {
 	}
 }
 
+// operatingTools are the tools that move the pointer or press something, and
+// so need the machine to themselves.
+var operatingTools = map[string]bool{
+	"reset_cursor": true, "move": true, "move_to": true,
+	"click": true, "right_click": true, "double_click": true,
+	"drag": true, "drag_to": true, "scroll": true,
+	"type_text": true, "key_press": true,
+}
+
+// lockWait is how long an operating tool waits for the machine's lock before
+// telling the client who has it. Long enough to outlast another client's
+// lease, short enough that the caller hears back well inside its own timeout.
+var lockWait = 30 * time.Second
+
 // maxSleepSeconds bounds the `sleep` tool so a bad argument cannot stall the
 // caller's request for minutes.
 const maxSleepSeconds = 10
@@ -734,6 +748,24 @@ func (s *Server) callTool(id any, name string, arguments map[string]any) map[str
 			*field.into = int(ms)
 		}
 		return timing, nil
+	}
+
+	// One instance operates the machine at a time (see bridge.Gate). A tool
+	// that acts takes the machine's lock first, and waits a while for one that
+	// is taken — another instance's macro between two statements, another
+	// client between two calls — rather than failing a call that would have
+	// gone through a moment later. A tool that only looks takes nothing, but
+	// keeps a lock this client already has: the screenshot between two clicks
+	// is the middle of something, not the end of it.
+	switch name {
+	case "take_screenshot", "get_cursor_position", "sleep":
+		s.br.KeepReserved()
+	default:
+		if operatingTools[name] {
+			if err := s.br.Reserve("mcp", lockWait); err != nil {
+				return rpcError(id, -32603, name+" was not done: "+err.Error())
+			}
+		}
 	}
 
 	switch name {
@@ -877,6 +909,9 @@ func (s *Server) callTool(id any, name string, arguments map[string]any) map[str
 			sec = maxSleepSeconds
 		}
 		time.Sleep(time.Duration(sec * float64(time.Second)))
+		// A client that asked to wait is waiting on something it did, and has
+		// not finished with the machine by having waited.
+		s.br.KeepReserved()
 		// The macro statement takes a time, and the unit this was asked in is the
 		// unit it is written down in: sleep(0.25s) replays the pause that
 		// happened rather than a rounding of it. Formatted without an exponent,

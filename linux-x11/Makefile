@@ -1,13 +1,13 @@
 # Pob Linux/X11 shell.
-# Dependencies: GTK 3, json-glib, X11, XTest (see setup.sh for packages).
+# Dependencies: GTK 3, json-glib, X11, XTest, XInput 2 (see setup.sh for packages).
 
-PKGS    := gtk+-3.0 json-glib-1.0 x11 xtst
+PKGS    := gtk+-3.0 json-glib-1.0 x11 xtst xi
 
 # Fail fast with an install hint instead of compiling with empty CFLAGS.
 ifeq ($(filter clean,$(MAKECMDGOALS)),)
 ifneq ($(shell pkg-config --exists $(PKGS) && echo yes),yes)
 $(error Missing development libraries ($(PKGS)). Install them first — \
-Debian/Ubuntu/Raspberry Pi OS: sudo apt install libgtk-3-dev libjson-glib-dev libx11-dev libxtst-dev)
+Debian/Ubuntu/Raspberry Pi OS: sudo apt install libgtk-3-dev libjson-glib-dev libx11-dev libxtst-dev libxi-dev)
 endif
 endif
 

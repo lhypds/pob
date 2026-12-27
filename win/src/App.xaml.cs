@@ -180,12 +180,14 @@ public partial class App : Application
         AppLogger.Event(AppState.IsFullscreen ? "Pob started (fullscreen)" : "Pob started");
         MouseService.Init();
         CoreBridge.Start();
+        UserInputMonitor.Start();
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
         _saveTimer?.Stop();
         SaveFrameNow();
+        UserInputMonitor.Stop();
         CoreBridge.Stop();
         MouseService.Shutdown();
         // The other half of "Pob started": app.log is the record of the app

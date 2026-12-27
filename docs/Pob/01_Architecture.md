@@ -36,7 +36,7 @@ keyboard/  Pob Keyboard (Go + Fyne), a separate desktop app: a full-size
 The shell spawns `pob-core` as a child process and the two talk over
 stdin/stdout with line-delimited JSON-RPC:
 
-- Shell → core: `run.macro`, `run.stop`, `recording.changed`
+- Shell → core: `run.macro`, `run.stop`, `recording.changed`, `user.input`
 - Core → shell: `screenshot.capture`, `cursor.move`, `mouse.click`,
   `keyboard.type`, `ui.alert`, `ui.lock`, `ui.clickThrough`, `ui.record`, …
   and `session.state` notifications

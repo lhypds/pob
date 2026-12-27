@@ -31,15 +31,15 @@ if ! command -v zip &> /dev/null; then
 fi
 
 MISSING=""
-for pkg in gtk+-3.0 json-glib-1.0 x11 xtst; do
+for pkg in gtk+-3.0 json-glib-1.0 x11 xtst xi; do
     if ! pkg-config --exists "$pkg"; then
         MISSING="$MISSING $pkg"
     fi
 done
 if [ -n "$MISSING" ]; then
     echo "❌ Missing development libraries:$MISSING"
-    echo "   Debian/Ubuntu/Raspberry Pi OS: sudo apt install libgtk-3-dev libjson-glib-dev libx11-dev libxtst-dev"
-    echo "   Fedora: sudo dnf install gtk3-devel json-glib-devel libX11-devel libXtst-devel"
+    echo "   Debian/Ubuntu/Raspberry Pi OS: sudo apt install libgtk-3-dev libjson-glib-dev libx11-dev libxtst-dev libxi-dev"
+    echo "   Fedora: sudo dnf install gtk3-devel json-glib-devel libX11-devel libXtst-devel libXi-devel"
     exit 1
 fi
 
