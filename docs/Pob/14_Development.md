@@ -58,7 +58,7 @@ be run directly.
 Windows has no bash to dispatch from, so it runs its own scripts directly —
 `win\setup.ps1`, `win\launch.ps1`, `win\restart.ps1`, `win\stop.ps1`,
 `win\build.ps1` — one per root script, doing the same job. The root
-`setup.bat`, `launch.bat`, `stop.bat` and `restart.bat` are thin wrappers that
+`setup.bat`, `build.bat`, `launch.bat`, `stop.bat` and `restart.bat` are thin wrappers that
 run the matching `win\*.ps1` with `-ExecutionPolicy Bypass` and pass their
 arguments through. `install.bat` and `uninstall.bat` wrap
 `win\install.ps1` the same way — the second adds `-Uninstall` — so
