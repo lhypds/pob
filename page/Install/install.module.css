@@ -1,0 +1,113 @@
+/* Only the prose is measured. The command keeps the whole width, so the line
+   a visitor is meant to copy can be read before it is copied. */
+.body {
+  margin: 0 0 18px 0;
+  max-width: 46em;
+  font-size: 14px;
+  color: var(--pob-muted);
+}
+
+/* Two ways in, not two platforms of one way: the command is macOS and Linux,
+   and Windows installs from the zip. The tab that opens is the one this
+   machine needs. */
+.tabs {
+  display: flex;
+  gap: 0;
+}
+
+.tab,
+.tabOn {
+  padding: 8px 14px;
+  border: 1px solid var(--pob-ink);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: var(--tracking-body);
+  cursor: pointer;
+}
+
+.tab + .tab,
+.tab + .tabOn,
+.tabOn + .tab {
+  border-left-width: 0;
+}
+
+.tab:first-child,
+.tabOn:first-child {
+  border-radius: 980px 0 0 980px;
+}
+
+.tab:last-child,
+.tabOn:last-child {
+  border-radius: 0 980px 980px 0;
+}
+
+.tab:only-child,
+.tabOn:only-child {
+  border-radius: 980px;
+}
+
+.tab {
+  background: var(--pob-ground);
+  color: var(--pob-muted);
+}
+
+.tab:hover {
+  background: var(--pob-wash);
+  color: var(--pob-ink);
+}
+
+.tabOn {
+  background: var(--pob-ink);
+  color: var(--pob-ground);
+}
+
+.tab:focus-visible,
+.tabOn:focus-visible {
+  outline: 2px solid var(--pob-ink);
+  outline-offset: 2px;
+}
+
+/* The command itself is CommandLine's; what belongs here is where it sits,
+   under the tab that chose it. */
+.line {
+  margin-top: 14px;
+}
+
+.note {
+  margin: 12px 0 0 0;
+  max-width: 46em;
+  font-size: 13px;
+  color: var(--pob-muted);
+}
+
+.update {
+  margin-top: 28px;
+  padding-top: 22px;
+  border-top: 1px solid var(--pob-hairline);
+}
+
+/* The zip the Windows line is run from has to come from somewhere. */
+.zip {
+  display: inline-block;
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--pob-ink);
+  text-decoration: none;
+  border-bottom: 1px solid var(--pob-accent);
+}
+
+.zip:hover {
+  background: var(--pob-wash);
+}
+
+.zip:focus-visible {
+  outline: 2px solid var(--pob-ink);
+  outline-offset: 2px;
+}
+
+@media (max-width: 600px) {
+  .tabs {
+    flex-wrap: wrap;
+  }
+}

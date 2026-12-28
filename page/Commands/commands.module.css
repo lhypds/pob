@@ -1,0 +1,38 @@
+/* The same setting psl gives its options: the name in the accent, the line to
+   type in the page's ink, and what it does underneath. */
+.commands {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.name {
+  display: inline-block;
+  padding: 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  background: var(--pob-accent);
+  color: #ffffff;
+  border-radius: 980px;
+}
+
+.command {
+  margin: 10px 0;
+  padding: 10px 12px;
+  background: var(--pob-ink);
+  color: var(--pob-ground);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  /* keep --flags off Fira Code's ligatures */
+  font-variant-ligatures: none;
+  overflow-x: auto;
+  white-space: pre;
+  border-radius: 14px;
+}
+
+.detail {
+  margin: 0;
+  max-width: 42em;
+  font-size: 14px;
+  color: var(--pob-muted);
+}

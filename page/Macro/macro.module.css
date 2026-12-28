@@ -1,0 +1,147 @@
+.macro {
+  border: 1px solid var(--pob-hairline);
+  border-radius: 28px;
+  overflow: hidden;
+  background: var(--pob-ground);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--pob-hairline);
+  background: var(--pob-ink);
+  color: var(--pob-ground);
+}
+
+.file {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+.controls {
+  display: flex;
+  gap: 8px;
+}
+
+.step {
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: var(--tracking-body);
+  padding: 4px 12px;
+  cursor: pointer;
+  border: 1px solid var(--pob-on-ink);
+  border-radius: 980px;
+  background: transparent;
+  color: var(--pob-on-ink);
+}
+
+.step:hover {
+  background: var(--pob-on-ink);
+  border-color: var(--pob-on-ink);
+  color: var(--pob-ink);
+}
+
+.step:focus-visible {
+  outline: 2px solid var(--pob-ground);
+  outline-offset: 2px;
+}
+
+.code {
+  margin: 0;
+  padding: 14px 0;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.8;
+  overflow-x: auto;
+}
+
+.line,
+.lineActive,
+.linePast {
+  white-space: pre;
+  padding: 0 10px;
+  min-height: 22px;
+}
+
+.line {
+  color: var(--pob-muted);
+}
+
+.linePast {
+  color: var(--pob-ink);
+}
+
+.lineActive {
+  color: var(--pob-ink);
+  background: var(--pob-wash);
+  box-shadow: inset 4px 0 0 0 var(--pob-accent);
+  font-weight: 700;
+}
+
+.gutter {
+  display: inline-block;
+  width: 14px;
+  color: var(--pob-accent);
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px;
+  border-top: 1px solid var(--pob-hairline);
+  font-size: 13px;
+}
+
+.tagAsk,
+.tagAct,
+.tagWatch {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  padding: 2px 8px;
+  border: 1px solid var(--pob-ink);
+  border-radius: 980px;
+}
+
+.tagAsk {
+  background: var(--pob-accent);
+  border-color: var(--pob-accent);
+  color: #ffffff;
+}
+
+.tagAct {
+  background: var(--pob-ground);
+  color: var(--pob-ink);
+}
+
+/* Neither perceiving nor operating: a once is standing there waiting for the
+   screen to move, so it is the accent worn as an outline rather than filled. */
+.tagWatch {
+  background: var(--pob-tint);
+  border-color: var(--pob-accent);
+  color: var(--pob-accent);
+}
+
+.statusText {
+  color: var(--pob-ink);
+}
+
+.answer {
+  color: var(--pob-accent);
+  font-weight: 700;
+}
+
+@media (max-width: 600px) {
+  .macro {
+    border-radius: 22px;
+  }
+}
