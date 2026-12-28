@@ -34,9 +34,9 @@ only call that takes a time.
 Whitespace around a statement and between arguments is ignored, which is what lets an `if` body be
 indented.
 
-A call does one of four things, and the tables below are that split: it acts on the machine through
+A call does one of five things, and the tables below are that split: it acts on the machine through
 the window, it arranges the window in the first place, it hands a command line to the machine's own
-shell, or it says something about the run itself. All of them are what Pob describes to psl on every
+shell, it sends a notification, or it says something about the run itself. All of them are what Pob describes to psl on every
 fill — a model asked for part of a statement is told what the statement is a call to.
 
 
@@ -50,7 +50,13 @@ Perception:
 
 | Statement | Arguments | What it does |
 |-----------|-----------|--------------|
-| `takeScreenshot(x?, y?, w?, h?)` | numbers, all four or none | Capture a screenshot into the session's `screenshots/`. With all four, crop to that region |
+| `takeScreenshot(x?, y?, w?, h?)` | numbers, all four or none | Capture a screenshot into the session's `screenshots/`. With all four, crop to that region. It is also the picture a `diff()` under it compares the screen with |
+| `diff()` | — | How much of the screen differs from the last `takeScreenshot()`, as a percentage of its pixels |
+| `diff(one, other)` | two strings | How much two texts differ, as a percentage of the longer one's characters |
+
+`diff` is the one call with an answer. Written in a condition it is held against a number —
+`if (diff() > 5) {` — and on a line of its own it writes what it measured to the log. It has a page
+of its own — [diff](16_diff.md) — and is a macro statement only, not an MCP tool.
 
 Pointer:
 
@@ -170,6 +176,22 @@ run("afplay /System/Library/Sounds/Morse.aiff")
 ```
 
 
+The network
+-----------
+
+One statement, for telling somebody who is not at the machine. The first string names a server in
+[`settings.json`](../Pob/06_Settings.md)'s `notify`, and the second is what to tell it. It has a page
+of its own — [notify](17_notify.md).
+
+| Statement | Arguments | What it does |
+|-----------|-----------|--------------|
+| `notify(target, message)` | two strings | Send a notification to a gift server named in the settings |
+
+```
+notify("gift", "the upload finished")
+```
+
+
 The run
 -------
 
@@ -189,6 +211,8 @@ See also
 - [Key names](../Pob/04_Keys.md) — what `keyPress` accepts
 - [AI slot](05_AI%20slot.md) — writing a prompt where an argument goes
 - [MCP Server](../Pob/08_MCP.md) — the same actions as MCP tools
+- [diff](16_diff.md) — measuring a difference, and the condition it is written in
+- [notify](17_notify.md) — the servers, and what a message is sent as
 - [run](14_run.md) — the command line, the directory it runs from, and the minute it has to finish in
 - [launch](15_launch.md) — what names an application on each desktop, and how long the window has to appear
 - [When something is wrong](12_When%20something%20is%20wrong.md) — a call the check refuses

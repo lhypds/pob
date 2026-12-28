@@ -402,6 +402,20 @@ func (c *Config) UserIdle() float64 { return c.floatVal("user_idle", 3, 0, 600) 
 // it has to make its next move before another instance may make one instead.
 func (c *Config) OperationLease() float64 { return c.floatVal("operation_lease", 10, 1, 600) }
 
+// NotifyTargets are the servers a macro's notify() can name: settings.json's
+// `notify`, a name for each and the URL of its notification endpoint — a gift
+// hooks server's POST /notify.
+func (c *Config) NotifyTargets() map[string]string {
+	out := map[string]string{}
+	raw, _ := c.readSettings()["notify"].(map[string]any)
+	for name, value := range raw {
+		if address, ok := value.(string); ok && strings.TrimSpace(address) != "" {
+			out[name] = strings.TrimSpace(address)
+		}
+	}
+	return out
+}
+
 func (c *Config) StopHook() string { v, _ := c.readSettings()["stop_hook"].(string); return v }
 
 // PSLBinary is the psl compiler Pob runs to fill the :: … :: slots in a macro:

@@ -39,6 +39,9 @@ type Runner struct {
 	heldSince time.Time
 
 	recording atomic.Bool
+
+	// shoot stands in for the bridge's screenshot in a test — see capture.
+	shoot func(withCursor bool, crop *bridge.CropRect) ([]byte, error)
 }
 
 func NewRunner(cfg *config.Config, store *storage.Storage, compiler psl.Compiler, br *bridge.Bridge) *Runner {

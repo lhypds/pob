@@ -32,12 +32,6 @@
                 </Setter.Value>
             </Setter>
         </Style>
-        <!-- Toolbar icon glyphs (Segoe MDL2 Assets), rendered slightly smaller
-             than default — the same 12 px the Linux shell uses. -->
-        <Style x:Key="ToolIcon" TargetType="TextBlock">
-            <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
-            <Setter Property="FontSize" Value="12"/>
-        </Style>
         <!-- Window controls (Minimize/Maximize/Close). Not the system titlebar's
              46 px × full-height slabs: this is a 32 px compact bar like the
              macOS and Linux ones, where a button that tall towers over the

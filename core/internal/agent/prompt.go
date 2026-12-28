@@ -76,6 +76,16 @@ The whole vocabulary:
                        bundle id or a path to a .app on macOS, an executable on
                        Windows, the command that starts it on Linux. One already
                        running is brought forward rather than opened twice
+  notify("gift", "text")
+                       send a notification: the first string names a server
+                       set up in this machine's settings, the second is what
+                       to tell it — one line, or a title line with more under it
+  diff()               how much of the screen differs from the picture the last
+                       takeScreenshot() took, as a percentage of its pixels
+  diff("one", "other") how much two pieces of text differ, as a percentage of
+                       the longer one's characters. Either way it is a number,
+                       0 to 100, and is written in a condition against another:
+                       if (diff() > 5) { }, loop (diff("a", "b") == 0, 10) { }
 
 The key a keyPress names is one of these. The modifiers, in front and joined
 with +: cmd (Command on macOS, Ctrl elsewhere — the ordinary-shortcut one),
@@ -161,4 +171,10 @@ nothing else — an else has none of its own and is never written with one. A lo
 asks its condition again before every pass, over a fresh image, and a once asks
 its own again at every change it sees; the answer is about the screen as the
 image shows it — nothing in the file says which pass or which change is being
-asked about, and nothing has to.`
+asked about, and nothing has to.
+
+The one condition that is not answered with true or false is a diff held against
+a number — if (diff("Total: 42", <instruction>) > 0) { }. Pob works that one out
+itself. A slot in it is an argument of the diff, never the condition: it is
+answered with the text the instruction asks for, read off the image exactly as
+it is shown and written as one double-quoted string.`

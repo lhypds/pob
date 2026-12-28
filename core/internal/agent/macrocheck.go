@@ -403,6 +403,8 @@ var macroVocabulary = map[string]macroCallShape{
 	macroCallKeyword:   {arity: []int{1}},
 	macroRunKeyword:    {arity: []int{1}},
 	macroLaunchKeyword: {arity: []int{1}},
+	macroNotifyKeyword: {arity: []int{2}},
+	macroDiffKeyword:   {arity: []int{0, 2}},
 }
 
 // macroArguments reads a statement as written — before any slot in it is filled,

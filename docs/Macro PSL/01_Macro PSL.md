@@ -54,6 +54,8 @@ The pages
 | [call](11_call.md) | Replaying another PSL file where the statement stands |
 | [run](14_run.md) | Handing a command line to this machine's shell — a sound played, a file moved |
 | [launch](15_launch.md) | Opening an application, and putting its window in the frame the macro was written against |
+| [diff](16_diff.md) | Measuring how much the screen or a text changed, and the condition that reads the number |
+| [notify](17_notify.md) | Sending a notification to a gift server named in the settings |
 | [When something is wrong](12_When%20something%20is%20wrong.md) | The check before the run, the replay's own forgiveness, and `pob check` |
 | [How it runs](13_How%20it%20runs.md) | The origin, the delay between statements, and what Stop does |
 

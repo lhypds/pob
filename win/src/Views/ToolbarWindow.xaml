@@ -1,6 +1,7 @@
 <Window x:Class="Pob.Views.ToolbarWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="clr-namespace:Pob.Views"
         Title="Pob"
         Icon="pack://application:,,,/pob.ico"
         WindowStyle="None"
@@ -64,55 +65,53 @@
                 </Button>
             </StackPanel>
             <!-- File group then action toggles, in the same left-to-right
-                 order as the macOS toolbar, packed right. -->
+                 order as the macOS toolbar, packed right. The icons are
+                 ToolIcon drawings (ToolbarIcons), shaped after the SF Symbols
+                 macOS shows — not font glyphs, which matched only loosely. -->
             <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
                 <Button x:Name="SettingsBtn" Style="{StaticResource ToolButton}" ToolTip="Settings" Click="OnSettingsClicked">
-                    <TextBlock Style="{StaticResource ToolIcon}" Text="&#xE713;"/>
+                    <views:ToolIcon Kind="gear"/>
                 </Button>
                 <!-- The instance's own directory, ~/.pob/pb-xxxx — the one the
-                     id badge names. FolderHorizontal, the MDL2 match to the
-                     macOS folder symbol; the tooltip carries the path. -->
+                     id badge names; the tooltip carries the path. -->
                 <Button x:Name="InstanceBtn" Style="{StaticResource ToolButton}" Click="OnInstanceClicked">
-                    <TextBlock Style="{StaticResource ToolIcon}" Text="&#xE8B7;"/>
+                    <views:ToolIcon Kind="folder"/>
                 </Button>
                 <Button x:Name="LogsBtn" Style="{StaticResource ToolButton}" ToolTip="Logs" Click="OnLogsClicked">
-                    <TextBlock Style="{StaticResource ToolIcon}" Text="&#xE8A5;"/>
+                    <views:ToolIcon Kind="doc"/>
                 </Button>
                 <Button x:Name="InsLogBtn" Style="{StaticResource ToolButton}" ToolTip="Instance Log — Alt for app.log" Click="OnInsLogClicked">
                     <TextBlock Text=".log" FontFamily="Consolas" FontSize="10" TextAlignment="Center"/>
                 </Button>
                 <Button x:Name="MacroBtn" Style="{StaticResource ToolButton}" ToolTip="Macro PSL" Click="OnMacroClicked">
-                    <!-- LightningBolt — closest MDL2 match to the macOS wand
-                         (wand.and.rays); MDL2 has no wand glyph. -->
-                    <TextBlock Style="{StaticResource ToolIcon}" Text="&#xE945;"/>
+                    <views:ToolIcon Kind="wand"/>
                 </Button>
                 <Button x:Name="RecordBtn" Style="{StaticResource ToolButton}" ToolTip="Record Macro" Click="OnRecordClicked">
                     <!-- The dot at the top right: src/main.macro.psl already has
                          something in it (MacroDot, polled in code-behind). -->
                     <Grid>
-                        <TextBlock x:Name="RecordIcon" Style="{StaticResource ToolIcon}" Text="&#xE7C8;"/>
+                        <views:ToolIcon x:Name="RecordIcon" Kind="record"/>
                         <Ellipse x:Name="MacroDot" Width="4" Height="4" Visibility="Collapsed"
                                  Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                                  HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-2,-3,0"/>
                     </Grid>
                 </Button>
                 <Button x:Name="PlayBtn" Style="{StaticResource ToolButton}" ToolTip="Execute" Click="OnPlayClicked">
-                    <TextBlock x:Name="PlayIcon" Style="{StaticResource ToolIcon}" Text="&#xE768;"/>
+                    <views:ToolIcon x:Name="PlayIcon" Kind="play"/>
                 </Button>
                 <Button x:Name="TargetBtn" Style="{StaticResource ToolButton}" ToolTip="Target" Click="OnTargetClicked">
-                    <TextBlock x:Name="TargetIcon" Style="{StaticResource ToolIcon}" Text="&#xE707;"/>
+                    <views:ToolIcon x:Name="TargetIcon" Kind="scope"/>
                 </Button>
                 <Button x:Name="CropBtn" Style="{StaticResource ToolButton}" ToolTip="Crop" Click="OnCropClicked">
-                    <TextBlock x:Name="CropIcon" Style="{StaticResource ToolIcon}" Text="&#xE7A8;"/>
+                    <views:ToolIcon x:Name="CropIcon" Kind="crop"/>
                 </Button>
                 <Button x:Name="ScreenshotBtn" Style="{StaticResource ToolButton}" ToolTip="Screenshot" Click="OnScreenshotClicked">
-                    <TextBlock Style="{StaticResource ToolIcon}" Text="&#xE722;"/>
+                    <views:ToolIcon Kind="camera"/>
                 </Button>
-                <!-- Stream: live video of the frame, for VLC. Streaming, the
-                     MDL2 match to the macOS dot.radiowaves symbol; red while on. -->
+                <!-- Stream: live video of the frame, for VLC. Red while on. -->
                 <Button x:Name="StreamBtn" Style="{StaticResource ToolButton}"
                         ToolTip="Stream — live video of the frame, for VLC" Click="OnStreamClicked">
-                    <TextBlock Style="{StaticResource ToolIcon}" Text="&#xE93E;"/>
+                    <views:ToolIcon Kind="stream"/>
                 </Button>
                 <!-- IO: where the frame comes from and the clicks go. The two
                      letters, like the .log button — no glyph says "input and
@@ -127,33 +126,26 @@
                     <!-- Plain hand (Touch, no mouse pointer) when ON, slashed hand
                          when OFF — the same pair as macOS (hand.raised /
                          hand.raised.slash). -->
-                    <Grid Width="14" Height="14">
-                        <TextBlock Style="{StaticResource ToolIcon}" Text="&#xE815;"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        <Line x:Name="ClickThroughSlash" X1="2" Y1="2" X2="12" Y2="12"
-                              Stroke="#FF404040" StrokeThickness="1.4"
-                              StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                    </Grid>
+                    <views:ToolIcon x:Name="ClickThroughIcon" Kind="hand.slash"/>
                 </Button>
                 <Button x:Name="LockBtn" Style="{StaticResource ToolButton}"
                         ToolTip="Window Unlocked (click to lock)" Click="OnLockClicked">
-                    <TextBlock x:Name="LockIcon" Style="{StaticResource ToolIcon}" Text="&#xE785;"
-                               Width="14" TextAlignment="Center"/>
+                    <views:ToolIcon x:Name="LockIcon" Kind="lock.open"/>
                 </Button>
                 <Button x:Name="ResetBtn" Style="{StaticResource ToolButton}" ToolTip="Reset Mouse Position" Click="OnResetClicked">
-                    <TextBlock Style="{StaticResource ToolIcon}" Text="&#xE72C;"/>
+                    <views:ToolIcon Kind="reset"/>
                 </Button>
                 <!-- Fullscreen: the overlay over the whole display, this window
                      off screen; the dot in the corner brings it back. -->
                 <Button x:Name="FullscreenBtn" Style="{StaticResource ToolButton}"
                         ToolTip="Fullscreen — click the dot in the corner to come back" Click="OnFullscreenClicked">
-                    <TextBlock Style="{StaticResource ToolIcon}" Text="&#xE740;"/>
+                    <views:ToolIcon Kind="fullscreen"/>
                 </Button>
                 <!-- Hide Menu: takes this whole window off the screen and
-                     leaves the dot the overlay draws in its place. ChevronUp,
+                     leaves the dot the overlay draws in its place. A chevron up,
                      the bar folding away upwards. -->
                 <Button x:Name="HideMenuBtn" Style="{StaticResource ToolButton}" ToolTip="Hide Menu" Click="OnHideMenuClicked">
-                    <TextBlock Style="{StaticResource ToolIcon}" Text="&#xE70E;"/>
+                    <views:ToolIcon Kind="chevron.up"/>
                 </Button>
             </StackPanel>
         </DockPanel>

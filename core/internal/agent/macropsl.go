@@ -115,6 +115,13 @@ type macroRun struct {
 	// written through halted and halt, since what it ends is the whole replay
 	// and not the file the statement happened to be in.
 	stopped bool
+
+	// reference is the screen the last takeScreenshot() of the replay saw, and
+	// referenceCrop the region it was taken of, nil for the whole of it: what a
+	// diff() holds the screen against. Root only, like stopped — a picture taken
+	// in one file is the one a diff() in the file it calls compares with.
+	reference     []byte
+	referenceCrop *bridge.CropRect
 }
 
 // newMacroRun starts a replay over the macro as it was written.
@@ -703,6 +710,19 @@ func (r *Runner) evalMacroCondition(ctx context.Context, run *macroRun, node mac
 	}
 
 	holds, read = conditionHolds(expr)
+	if !read {
+		// Not one of the two words, so the other thing a condition can be: a
+		// measurement held against a number, which is worked out here rather
+		// than asked of anyone.
+		if cmp, isCmp := parseComparison(expr); isCmp {
+			holds, read = r.evalComparison(ctx, run, label, cmp)
+			if !read {
+				r.logMacroStep("STEP END", run, node, "condition", statement, "unreadable")
+				applog.Logf("[%s] Macro %s -> nothing to compare — %s", run.sessionID, label, unread)
+				return false, false
+			}
+		}
+	}
 	conditionStatus := "unreadable"
 	if read && holds {
 		conditionStatus = "true"
@@ -1254,6 +1274,16 @@ func (r *Runner) runMacroAction(ctx context.Context, run *macroRun, name string,
 		}
 		ran = r.runMacroLaunch(ctx, run, args[0])
 
+	case macroNotifyKeyword:
+		if len(args) < 2 {
+			applog.Logf("[%s] Macro notify wants a server named in settings.json and a message — notify(\"gift\", \"the upload finished\")", sessionID)
+			return false
+		}
+		ran = r.runMacroNotify(ctx, run, args[0], args[1])
+
+	case macroDiffKeyword:
+		ran = r.runMacroDiff(ctx, run, args)
+
 	case "takeScreenshot":
 		var crop *bridge.CropRect
 		if len(args) >= 4 {
@@ -1273,6 +1303,7 @@ func (r *Runner) runMacroAction(ctx context.Context, run *macroRun, name string,
 		r.br.FlashScreenshot()
 		if shot, err := r.br.CaptureScreenshot(true, crop); err == nil {
 			r.store.SaveScreenshot(shot, sessionID)
+			r.keepReference(run, crop)
 		} else {
 			applog.Logf("[%s] Macro takeScreenshot failed: %v", sessionID, err)
 			ran = false
@@ -2103,7 +2134,7 @@ func parseIfHeader(line string) (string, bool) {
 	}
 	// A condition is either asked or written out. Anything else is neither, and
 	// the block goes with it rather than running unguarded.
-	if expr != "" && !psl.HasSlot(expr) && !isBoolLiteral(expr) {
+	if expr != "" && !psl.HasSlot(expr) && !isBoolLiteral(expr) && !isComparison(expr) {
 		return "", true
 	}
 	return expr, true
@@ -2144,7 +2175,7 @@ func parseLoopHeader(line string) (condition string, count int, isLoop bool) {
 		// A condition is either asked or written out — the two an if takes, read
 		// here by the same rule. Anything else is neither, and the block goes with
 		// it rather than running unguarded.
-		if condition == "" || (!psl.HasSlot(condition) && !isBoolLiteral(condition)) {
+		if condition == "" || (!psl.HasSlot(condition) && !isBoolLiteral(condition) && !isComparison(condition)) {
 			return "", 0, true
 		}
 	}
@@ -2179,7 +2210,7 @@ func parseOnceHeader(line string) (string, bool) {
 	if !ok {
 		return "", true
 	}
-	if expr == "" || (!psl.HasSlot(expr) && !isBoolLiteral(expr)) {
+	if expr == "" || (!psl.HasSlot(expr) && !isBoolLiteral(expr) && !isComparison(expr)) {
 		return "", true
 	}
 	return expr, true
@@ -2270,6 +2301,20 @@ func parseMacroLine(line string) (name string, args []string, quoted, ok bool) {
 	argsStr := strings.TrimSpace(line[openParen+1 : len(line)-1])
 	if argsStr == "" {
 		return name, []string{}, false, true
+	}
+
+	// More than one argument with a string among them — notify("gift", "done"),
+	// diff("a", "b") — is split on the commas that are the statement's own, and
+	// each string has its quotes taken off. A single string keeps the reading it
+	// has always had, below.
+	if strings.Contains(argsStr, "\"") {
+		if parts := splitMacroArgs(argsStr); len(parts) > 1 {
+			args = make([]string, len(parts))
+			for i, p := range parts {
+				args[i] = unquoteMacroArg(p)
+			}
+			return name, args, strings.HasPrefix(argsStr, "\""), true
+		}
 	}
 
 	if strings.HasPrefix(argsStr, "\"") {

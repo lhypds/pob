@@ -19,7 +19,8 @@ another `if` or a `loop`, nested as deep as the macro needs. Lines after the `}`
 
 The condition is either an [AI slot](05_AI%20slot.md), which is the usual way and the one above, or
 `true` / `false` written out — which asks nothing and costs nothing, and is how a block is parked
-without deleting it. Anything else in the parentheses is not a condition Pob can read, and the block
+without deleting it. The third thing it can be is a [`diff`](16_diff.md) held against a number —
+`if (diff() > 5) {` — which Pob measures itself, also without asking anything. Anything else in the parentheses is not a condition Pob can read, and the block
 is dropped rather than run unguarded — the `else` under it, if it has one, dropped with it.
 A filled-in condition is read the same way, case and quotes allowed: a model that answered `"True"`
 has answered true.

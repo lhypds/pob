@@ -11,6 +11,7 @@
 #include "io_dialog.h"
 #include "mouse_service.h"
 #include "settings_service.h"
+#include "toolbar_icons.h"
 #include "user_input.h"
 
 #include <X11/Xatom.h>
@@ -110,9 +111,107 @@ static void install_app_icon(void) {
 
 // ── toolbar helpers ─────────────────────────────────────────────────────────
 
-// Toolbar icon size in logical pixels. The GTK default (16) reads larger
-// than the macOS compact toolbar, so render slightly smaller.
-#define POB_ICON_SIZE 12
+// Toolbar icon size in logical pixels — the same the Windows shell draws at.
+#define POB_ICON_SIZE 14
+// The window buttons keep the icon theme's glyphs, a size down: they are the
+// desktop's own controls and should look like the ones on every other window.
+#define POB_WINDOW_ICON_SIZE 12
+
+// The toolbar's own icons are drawn here from the path data in
+// toolbar_icons.h — the drawings the Windows shell uses too, shaped after the
+// SF Symbols on the macOS toolbar. Icon themes were the wrong place to look:
+// what a name resolves to changes from theme to theme, several themes have no
+// hand or crop at all, and "find-location" is a map pin where macOS shows a
+// scope.
+static const ToolbarIcon *find_tool_icon(const char *name) {
+    for (int i = 0; TOOLBAR_ICONS[i].name; i++)
+        if (strcmp(TOOLBAR_ICONS[i].name, name) == 0) return &TOOLBAR_ICONS[i];
+    return NULL;
+}
+
+// Appends path data to the current cairo path. The data is absolute
+// M / L / C / Z with space-separated numbers, nothing else (see the generator,
+// assets/icon/toolbar_icons.py). g_ascii_strtod, not strtod: the numbers are
+// written with a '.', whatever the locale's decimal point is.
+static void trace_icon_path(cairo_t *cr, const char *d) {
+    while (*d) {
+        char cmd = *d++;
+        if (cmd == ' ') continue;
+        if (cmd == 'Z') {
+            cairo_close_path(cr);
+            continue;
+        }
+        int want = cmd == 'C' ? 6 : 2;
+        double v[6] = {0};
+        for (int i = 0; i < want; i++) {
+            char *end;
+            v[i] = g_ascii_strtod(d, &end);
+            d = end;
+        }
+        if (cmd == 'M')
+            cairo_move_to(cr, v[0], v[1]);
+        else if (cmd == 'L')
+            cairo_line_to(cr, v[0], v[1]);
+        else if (cmd == 'C')
+            cairo_curve_to(cr, v[0], v[1], v[2], v[3], v[4], v[5]);
+    }
+}
+
+// Draws the icon named by the widget's "pob-icon" data, centered, in the
+// widget's own text color — which it inherits from the button, so the
+// .pob-active / .pob-recording tints and the theme's insensitive and backdrop
+// colors all reach it, as they reached the symbolic icons before.
+static gboolean on_tool_icon_draw(GtkWidget *w, cairo_t *cr, gpointer d) {
+    (void)d;
+    const ToolbarIcon *icon = g_object_get_data(G_OBJECT(w), "pob-icon");
+    if (!icon) return FALSE;
+    GdkRGBA fg;
+    gtk_style_context_get_color(gtk_widget_get_style_context(w),
+                                gtk_widget_get_state_flags(w), &fg);
+    gdk_cairo_set_source_rgba(cr, &fg);
+    double scale = POB_ICON_SIZE / POB_TOOLBAR_ICON_UNITS;
+    cairo_translate(cr, (gtk_widget_get_allocated_width(w) - POB_ICON_SIZE) / 2.0,
+                    (gtk_widget_get_allocated_height(w) - POB_ICON_SIZE) / 2.0);
+    cairo_scale(cr, scale, scale);
+    if (*icon->fill) {
+        cairo_set_fill_rule(cr, CAIRO_FILL_RULE_EVEN_ODD);
+        trace_icon_path(cr, icon->fill);
+        cairo_fill(cr);
+    }
+    if (*icon->stroke) {
+        cairo_set_line_width(cr, POB_TOOLBAR_ICON_STROKE);
+        cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+        cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+        trace_icon_path(cr, icon->stroke);
+        cairo_stroke(cr);
+    }
+    return FALSE;
+}
+
+// Puts one of the drawn icons on a button, by its name in toolbar_icons.h.
+static void set_tool_icon(GtkWidget *btn, const char *name) {
+    GtkWidget *area = gtk_button_get_image(GTK_BUTTON(btn));
+    if (!area || !GTK_IS_DRAWING_AREA(area)) {
+        area = gtk_drawing_area_new();
+        gtk_widget_set_size_request(area, POB_ICON_SIZE, POB_ICON_SIZE);
+        gtk_widget_set_halign(area, GTK_ALIGN_CENTER);
+        gtk_widget_set_valign(area, GTK_ALIGN_CENTER);
+        g_signal_connect(area, "draw", G_CALLBACK(on_tool_icon_draw), NULL);
+        gtk_button_set_image(GTK_BUTTON(btn), area);
+        gtk_widget_show(area);
+    }
+    g_object_set_data(G_OBJECT(area), "pob-icon", (gpointer)find_tool_icon(name));
+    gtk_widget_queue_draw(area);
+}
+
+static GtkWidget *tool_button(const char *icon_name, const char *tooltip) {
+    GtkWidget *btn = gtk_button_new();
+    set_tool_icon(btn, icon_name);
+    gtk_widget_set_tooltip_text(btn, tooltip);
+    // Natural (square) size, centered — don't stretch to the headerbar height.
+    gtk_widget_set_valign(btn, GTK_ALIGN_CENTER);
+    return btn;
+}
 
 static const char *pick_icon(const char *const names[]) {
     GtkIconTheme *theme = gtk_icon_theme_get_default();
@@ -124,7 +223,7 @@ static const char *pick_icon(const char *const names[]) {
 static void set_button_icon(GtkWidget *btn, const char *const icon_names[]) {
     GtkWidget *img = gtk_image_new_from_icon_name(pick_icon(icon_names),
                                                   GTK_ICON_SIZE_BUTTON);
-    gtk_image_set_pixel_size(GTK_IMAGE(img), POB_ICON_SIZE);
+    gtk_image_set_pixel_size(GTK_IMAGE(img), POB_WINDOW_ICON_SIZE);
     gtk_button_set_image(GTK_BUTTON(btn), img);
     gtk_widget_show(img);
 }
@@ -146,125 +245,17 @@ static void set_active_class(GtkWidget *btn, const char *cls, gboolean active) {
         gtk_style_context_remove_class(ctx, cls);
 }
 
-// Click-through icon: plain hand when ON, slashed hand when OFF — the same
-// pair as macOS (hand.raised / hand.raised.slash), instead of tinting the
-// button. Icon themes ship no slashed variant, so the "disabled" diagonal
-// is drawn over the symbolic icon.
-static void set_clickthrough_icon(void);
-
-static const char *const ICONS_SETTINGS[] = {"emblem-system-symbolic", "preferences-system-symbolic", NULL};
-static const char *const ICONS_INSTANCE[] = {"folder-symbolic", "folder-open-symbolic", NULL};
-static const char *const ICONS_LOGS[] = {"text-x-generic-symbolic", "document-open-symbolic", NULL};
-static const char *const ICONS_MACRO[] = {"system-run-symbolic", "application-x-executable-symbolic", NULL};
-static const char *const ICONS_RECORD[] = {"media-record-symbolic", NULL};
-static const char *const ICONS_PLAY[] = {"media-playback-start-symbolic", NULL};
-static const char *const ICONS_STOP[] = {"media-playback-stop-symbolic", NULL};
-static const char *const ICONS_TARGET[] = {"find-location-symbolic", "edit-find-symbolic", NULL};
-static const char *const ICONS_CROP[] = {"image-crop-symbolic", "edit-select-all-symbolic", NULL};
-static const char *const ICONS_SCREENSHOT[] = {"camera-photo-symbolic", "camera-web-symbolic", NULL};
-static const char *const ICONS_STREAM[] = {"network-wireless-symbolic", "media-playlist-repeat-symbolic", "video-display-symbolic", NULL};
-// Plain hand only — never a mouse/touchpad stand-in; themes shipping neither
-// name get the drawn silhouette below instead.
-static const char *const ICONS_HAND[] = {"hand-open-symbolic", "touch-symbolic", NULL};
-static const char *const ICONS_LOCKED[] = {"changes-prevent-symbolic", NULL};
-static const char *const ICONS_UNLOCKED[] = {"changes-allow-symbolic", NULL};
-static const char *const ICONS_RESET[] = {"view-refresh-symbolic", "edit-undo-symbolic", NULL};
-static const char *const ICONS_FULLSCREEN[] = {"view-fullscreen-symbolic", "zoom-fit-best-symbolic", NULL};
-static const char *const ICONS_HIDE_MENU[] = {"pan-up-symbolic", "go-up-symbolic", NULL};
 static const char *const ICONS_MINIMIZE[] = {"window-minimize-symbolic", "go-down-symbolic", NULL};
 static const char *const ICONS_MAXIMIZE[] = {"window-maximize-symbolic", "go-up-symbolic", NULL};
 static const char *const ICONS_RESTORE[] = {"window-restore-symbolic", "view-restore-symbolic", NULL};
 static const char *const ICONS_CLOSE[] = {"window-close-symbolic", NULL};
 
-// Filled raised-hand silhouette (four fingers over a rounded palm plus a
-// thumb), drawn in the theme text color. Fallback for icon themes that ship
-// no hand glyph at all. Design space is 16 units, scaled to POB_ICON_SIZE.
-static void draw_hand_silhouette(cairo_t *cr, const GdkRGBA *color) {
-    gdk_cairo_set_source_rgba(cr, color);
-    cairo_save(cr);
-    cairo_scale(cr, POB_ICON_SIZE / 16.0, POB_ICON_SIZE / 16.0);
-
-    static const double finger_x[4] = {3.1, 5.7, 8.3, 10.9};
-    static const double finger_top[4] = {3.2, 1.4, 1.0, 2.4};
-    const double r = 1.15;
-    for (int i = 0; i < 4; i++) {
-        cairo_new_sub_path(cr);
-        cairo_arc(cr, finger_x[i], finger_top[i] + r, r, G_PI, 2 * G_PI);
-        cairo_line_to(cr, finger_x[i] + r, 10.0);
-        cairo_line_to(cr, finger_x[i] - r, 10.0);
-        cairo_close_path(cr);
-        cairo_fill(cr);
-    }
-
-    const double px0 = 1.95, px1 = 12.05, py1 = 15.0, pr = 2.4;
-    cairo_move_to(cr, px0, 8.0);
-    cairo_line_to(cr, px1, 8.0);
-    cairo_arc(cr, px1 - pr, py1 - pr, pr, 0, G_PI / 2);
-    cairo_arc(cr, px0 + pr, py1 - pr, pr, G_PI / 2, G_PI);
-    cairo_close_path(cr);
-    cairo_fill(cr);
-
-    // Thumb: a tilted ellipse hugging the palm's right edge.
-    cairo_save(cr);
-    cairo_translate(cr, 13.1, 10.2);
-    cairo_rotate(cr, -0.55);
-    cairo_scale(cr, 1.0, 1.9);
-    cairo_arc(cr, 0, 0, 1.05, 0, 2 * G_PI);
-    cairo_restore(cr);
-    cairo_fill(cr);
-
-    cairo_restore(cr);
-}
-
+// Click-through icon: plain hand when ON, slashed hand when OFF — the same
+// pair as macOS (hand.raised / hand.raised.slash), instead of tinting the
+// button.
 static void set_clickthrough_icon(void) {
-    GtkWidget *btn = g_state.clickthrough_btn;
-    int scale = gtk_widget_get_scale_factor(btn);
-    GtkStyleContext *style = gtk_widget_get_style_context(btn);
-    GdkRGBA color;
-    gtk_style_context_get_color(style, gtk_widget_get_state_flags(btn), &color);
-
-    GtkIconTheme *theme = gtk_icon_theme_get_default();
-    GdkPixbuf *pix = NULL;
-    for (int i = 0; ICONS_HAND[i] && !pix; i++) {
-        if (!gtk_icon_theme_has_icon(theme, ICONS_HAND[i])) continue;
-        GtkIconInfo *info = gtk_icon_theme_lookup_icon_for_scale(
-            theme, ICONS_HAND[i], POB_ICON_SIZE, scale, GTK_ICON_LOOKUP_USE_BUILTIN);
-        if (!info) continue;
-        pix = gtk_icon_info_load_symbolic_for_context(info, style, NULL, NULL);
-        g_object_unref(info);
-    }
-
-    cairo_surface_t *surf;
-    if (pix) {
-        surf = gdk_cairo_surface_create_from_pixbuf(pix, scale,
-                                                    gtk_widget_get_window(btn));
-        g_object_unref(pix);
-    } else {
-        surf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32,
-                                          POB_ICON_SIZE * scale,
-                                          POB_ICON_SIZE * scale);
-        cairo_surface_set_device_scale(surf, scale, scale);
-        cairo_t *cr = cairo_create(surf);
-        draw_hand_silhouette(cr, &color);
-        cairo_destroy(cr);
-    }
-
-    if (!g_state.is_click_through) {
-        // OFF: draw the diagonal "disabled" slash in the theme text color.
-        cairo_t *cr = cairo_create(surf);
-        gdk_cairo_set_source_rgba(cr, &color);
-        cairo_set_line_width(cr, 1.4);
-        cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
-        cairo_move_to(cr, 2.0, 2.0);
-        cairo_line_to(cr, POB_ICON_SIZE - 2.0, POB_ICON_SIZE - 2.0);
-        cairo_stroke(cr);
-        cairo_destroy(cr);
-    }
-
-    GtkWidget *img = gtk_image_new_from_surface(surf);
-    cairo_surface_destroy(surf);
-    gtk_button_set_image(GTK_BUTTON(btn), img);
-    gtk_widget_show(img);
+    set_tool_icon(g_state.clickthrough_btn,
+                  g_state.is_click_through ? "hand" : "hand.slash");
 }
 
 // ── mode / state transitions ────────────────────────────────────────────────
@@ -569,7 +560,7 @@ void app_update_window_lock(void) {
 static void apply_locked(gboolean on) {
     if (g_state.is_locked == on) return;
     g_state.is_locked = on;
-    set_button_icon(g_state.lock_btn, on ? ICONS_LOCKED : ICONS_UNLOCKED);
+    set_tool_icon(g_state.lock_btn, on ? "lock" : "lock.open");
     gtk_widget_set_tooltip_text(
         g_state.lock_btn,
         on ? "Window Locked — fixed size, and dragging carries the windows below (click to unlock)"
@@ -710,7 +701,7 @@ void app_set_menu_hidden(gboolean hidden) {
 void app_set_executing(gboolean executing) {
     g_state.is_executing = executing;
     if (executing) content_view_reset_anim();
-    set_button_icon(g_state.play_btn, executing ? ICONS_STOP : ICONS_PLAY);
+    set_tool_icon(g_state.play_btn, executing ? "stop" : "play");
     gtk_widget_set_tooltip_text(g_state.play_btn, executing ? "Stop" : "Execute");
     // Don't hold keyboard focus while the agent drives other windows.
     gtk_window_set_accept_focus(g_state.window, !executing);
@@ -756,6 +747,8 @@ static gboolean poll_has_macro(gpointer d) {
 }
 
 static void sync_record_button(void) {
+    // Filled while recording as well as red, like macOS (record.circle.fill).
+    set_tool_icon(g_state.record_btn, g_state.is_recording ? "record.fill" : "record");
     set_active_class(g_state.record_btn, "pob-recording", g_state.is_recording);
     gtk_widget_set_tooltip_text(g_state.record_btn,
                                 g_state.is_recording ? "Recording (click to stop)"
@@ -1247,34 +1240,34 @@ static void build_headerbar(void) {
     // Hide the title text, like macOS titleVisibility(.hidden).
     gtk_header_bar_set_custom_title(GTK_HEADER_BAR(hb), gtk_label_new(""));
 
-    GtkWidget *settings_btn = icon_button(ICONS_SETTINGS, "Settings");
+    GtkWidget *settings_btn = tool_button("gear", "Settings");
     gchar *instance_tip = g_strdup_printf("Instance — ~/.pob/%s",
                                           settings_instance_id());
-    GtkWidget *instance_btn = icon_button(ICONS_INSTANCE, instance_tip);
+    GtkWidget *instance_btn = tool_button("folder", instance_tip);
     g_free(instance_tip);
-    GtkWidget *logs_btn = icon_button(ICONS_LOGS, "Logs");
+    GtkWidget *logs_btn = tool_button("doc", "Logs");
     GtkWidget *inslog_btn = build_inslog_button();
-    GtkWidget *macro_btn = icon_button(ICONS_MACRO, "Macro PSL");
-    g_state.record_btn = icon_button(ICONS_RECORD, "Record Macro");
-    g_state.play_btn = icon_button(ICONS_PLAY, "Execute");
-    g_state.target_btn = icon_button(ICONS_TARGET, "Target");
-    g_state.crop_btn = icon_button(ICONS_CROP, "Crop");
-    GtkWidget *screenshot_btn = icon_button(ICONS_SCREENSHOT, "Screenshot");
-    stream_btn = icon_button(ICONS_STREAM, "Stream — live video of the frame, for VLC");
+    GtkWidget *macro_btn = tool_button("wand", "Macro PSL");
+    g_state.record_btn = tool_button("record", "Record Macro");
+    g_state.play_btn = tool_button("play", "Execute");
+    g_state.target_btn = tool_button("scope", "Target");
+    g_state.crop_btn = tool_button("crop", "Crop");
+    GtkWidget *screenshot_btn = tool_button("camera", "Screenshot");
+    stream_btn = tool_button("stream", "Stream — live video of the frame, for VLC");
     io_btn = build_io_button();
-    g_state.clickthrough_btn = icon_button(ICONS_HAND,
+    g_state.clickthrough_btn = tool_button("hand.slash",
                                            g_state.is_click_through
                                                ? "Click-Through On (click to disable)"
                                                : "Click-Through Off (click to enable)");
-    set_clickthrough_icon(); // slashed hand only when starting OFF
+    set_clickthrough_icon(); // plain hand when starting ON
     // Re-render once realized so the slash picks up the final theme color.
     g_signal_connect(g_state.clickthrough_btn, "realize",
                      G_CALLBACK(on_clickthrough_realize), NULL);
-    g_state.lock_btn = icon_button(ICONS_UNLOCKED, "Window Unlocked (click to lock)");
-    GtkWidget *reset_btn = icon_button(ICONS_RESET, "Reset Mouse Position");
-    GtkWidget *fullscreen_btn = icon_button(ICONS_FULLSCREEN,
+    g_state.lock_btn = tool_button("lock.open", "Window Unlocked (click to lock)");
+    GtkWidget *reset_btn = tool_button("reset", "Reset Mouse Position");
+    GtkWidget *fullscreen_btn = tool_button("fullscreen",
                                             "Fullscreen — click the dot in the corner to come back");
-    GtkWidget *hidemenu_btn = icon_button(ICONS_HIDE_MENU, "Hide Menu");
+    GtkWidget *hidemenu_btn = tool_button("chevron.up", "Hide Menu");
     GtkWidget *minimize_btn = icon_button(ICONS_MINIMIZE, "Minimize");
     maximize_btn = icon_button(ICONS_MAXIMIZE, "Maximize");
     GtkWidget *close_btn = icon_button(ICONS_CLOSE, "Close");

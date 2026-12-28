@@ -16,12 +16,9 @@ public partial class ToolbarWindow : Window
 {
     public const double BarHeight = 32;
 
-    // Segoe MDL2 Assets glyphs (Play, Stop, Lock, Unlock, ChromeMaximize,
-    // ChromeRestore) — swapped at runtime on the matching buttons.
-    private const string GlyphPlay = "\uE768";
-    private const string GlyphStop = "\uE71A";
-    private const string GlyphLocked = "\uE72E";
-    private const string GlyphUnlocked = "\uE785";
+    // Caption glyphs (ChromeMaximize, ChromeRestore), swapped as the window
+    // is maximized and restored. The toolbar's own icons are ToolIcon drawings,
+    // swapped by Kind.
     private const string GlyphMaximize = "\uE922";
     private const string GlyphRestore = "\uE923";
 
@@ -84,12 +81,14 @@ public partial class ToolbarWindow : Window
 
     public void SetExecutingVisual(bool executing)
     {
-        PlayIcon.Text = executing ? GlyphStop : GlyphPlay;
+        PlayIcon.Kind = executing ? "stop" : "play";
         PlayBtn.ToolTip = executing ? "Stop" : "Execute";
     }
 
     private void SetRecordingVisual(bool recording)
     {
+        // Filled while recording as well as red, like macOS (record.circle.fill).
+        RecordIcon.Kind = recording ? "record.fill" : "record";
         RecordBtn.Foreground = recording ? RecordBrush : DefaultIconBrush;
         RecordBtn.ToolTip = recording ? "Recording (click to stop)" : "Record Macro";
     }
@@ -115,7 +114,7 @@ public partial class ToolbarWindow : Window
     private void SetClickThroughVisual(bool on)
     {
         // Plain hand when ON, slashed hand when OFF — same pair as macOS.
-        ClickThroughSlash.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+        ClickThroughIcon.Kind = on ? "hand" : "hand.slash";
         ClickThroughBtn.ToolTip = on
             ? "Click-Through On (click to disable)"
             : "Click-Through Off (click to enable)";
@@ -123,7 +122,7 @@ public partial class ToolbarWindow : Window
 
     private void SetLockVisual(bool locked)
     {
-        LockIcon.Text = locked ? GlyphLocked : GlyphUnlocked;
+        LockIcon.Kind = locked ? "lock" : "lock.open";
         LockBtn.ToolTip = locked
             ? "Window Locked — fixed size, and dragging carries the windows below (click to unlock)"
             : "Window Unlocked (click to lock)";
