@@ -19,7 +19,7 @@
             Background="#F2F2F2"
             BorderBrush="#33000000"
             BorderThickness="0,0,0,1"
-            CornerRadius="3,3,0,0"
+            CornerRadius="8,8,0,0"
             MouseLeftButtonDown="OnBarLeftButtonDown">
         <Border.ContextMenu>
             <ContextMenu>
