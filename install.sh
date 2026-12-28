@@ -322,7 +322,7 @@ esac
 # hash, so a build from this folder replacing an installed copy comes with the
 # toggles still on and the clicks silently dropped; one signed with a
 # certificate (see macos/build.sh) keeps its grants from build to build. See
-# docs/Pob/14_Development.md.
+# docs/01_Pob/14_Development.md.
 if codesign -dv "$APP" 2>&1 | grep -q '^Signature=adhoc'; then
     echo ""
     echo "This build is ad-hoc signed: macOS ties Accessibility and Screen Recording"
