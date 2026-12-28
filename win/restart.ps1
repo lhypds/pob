@@ -1,8 +1,17 @@
-﻿# Rebuilds the Go core + Windows shell and relaunches the app in the background.
+﻿# Pulls the latest code, rebuilds the Go core + Windows shell and relaunches the app in the background.
 
 $ErrorActionPreference = "Stop"
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $RootDir = (Resolve-Path (Join-Path $ScriptDir "..")).Path
+
+# Pull first, so a restart builds what is on the remote now. A pull that cannot
+# go through (offline, diverged, a local edit in the way) is said and stepped
+# over: a restart is still wanted on a machine with no network.
+if ((Get-Command git -ErrorAction SilentlyContinue) -and (Test-Path (Join-Path $RootDir ".git"))) {
+    Write-Host "⬇️  Pulling latest..."
+    git -C $RootDir pull --ff-only
+    if ($LASTEXITCODE -ne 0) { Write-Host "⚠️  git pull failed — restarting with the code already here." }
+}
 
 & (Join-Path $ScriptDir "stop.ps1")
 

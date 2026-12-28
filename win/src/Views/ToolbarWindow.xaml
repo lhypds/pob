@@ -17,8 +17,6 @@
          between them: the top corners here, the bottom ones on the overlay. -->
     <Border x:Name="Bar"
             Background="#F2F2F2"
-            BorderBrush="#33000000"
-            BorderThickness="0,0,0,1"
             CornerRadius="8,8,0,0"
             MouseLeftButtonDown="OnBarLeftButtonDown">
         <Border.ContextMenu>
