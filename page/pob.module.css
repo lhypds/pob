@@ -56,24 +56,6 @@
   color: var(--pob-muted);
 }
 
-/* The docs link sits at the right, just before the language switcher, which
-   gives up its own push to the right so the two stay together. */
-.docs {
-  margin-left: auto;
-  color: var(--pob-ink);
-  font-weight: 600;
-  text-decoration: none;
-  border-bottom: 1px solid var(--pob-accent);
-}
-
-.docs:hover {
-  background: var(--pob-wash);
-}
-
-.topbar > .docs + * {
-  margin-left: 12px;
-}
-
 /* Hero */
 .hero {
   display: grid;
@@ -131,13 +113,11 @@
 }
 
 .actions {
-  /* One width for every button — the widest label's — rather than each
-     taking the width of its own text. */
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: 1fr;
-  width: max-content;
-  max-width: 100%;
+  /* Three buttons do not fit the hero's half column at one shared width, so
+     each takes the width of its own label and a row that runs out of room
+     wraps rather than breaking a label in two. */
+  display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   margin-top: 26px;
 }
@@ -150,6 +130,7 @@
   font-weight: 600;
   letter-spacing: var(--tracking-heading);
   text-align: center;
+  white-space: nowrap;
   text-decoration: none;
   border: 1px solid var(--pob-ink);
   border-radius: 980px;
@@ -442,11 +423,10 @@
   margin-right: auto;
 }
 
-/* Buttons at a shared width need more room than a phone has; below
-   that they stack instead of squeezing, and stay equal. */
+/* On a phone the buttons stack, one to a row and all the same width. */
 @media (max-width: 600px) {
   .actions {
-    grid-auto-flow: row;
+    flex-direction: column;
   }
 
   .way {

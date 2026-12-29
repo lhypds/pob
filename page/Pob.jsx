@@ -33,7 +33,6 @@ const Pob = () => {
         <a className={styles.home} href="/apps">apps</a>
         <span className={styles.crumb}>/</span>
         <span className={styles.crumb}>pob</span>
-        <a className={styles.docs} href="/pob/docs">{t.docs}</a>
         <LanguageSwitcher language={language} languages={languages} onChange={setLanguage} />
       </nav>
 
@@ -48,6 +47,7 @@ const Pob = () => {
           <div className={styles.actions}>
             <a className={styles.primary} href={href}>{label}</a>
             <a className={styles.secondary} href={github} target="_blank" rel="noopener">{t.source}</a>
+            <a className={styles.secondary} href="/pob/docs">{t.docs}</a>
           </div>
           <div className={styles.platforms}>
             <span>
