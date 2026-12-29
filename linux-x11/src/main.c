@@ -30,6 +30,23 @@ static guint save_frame_timeout = 0;
 static gboolean fullscreen_restore_pending;
 static void restore_windowed_frame(void);
 
+// Keeps g_state.corner_radius in step with the theme. "style-updated" is what
+// a theme change, a maximize or a tile arrives as - each of which can change
+// how round the theme makes the headerbar, and so how round the content area
+// below it should finish.
+static void on_headerbar_style_updated(GtkWidget *hb, gpointer data) {
+    (void)data;
+    GtkStyleContext *ctx = gtk_widget_get_style_context(hb);
+    gint radius = 0;
+    gtk_style_context_get(ctx, gtk_style_context_get_state(ctx),
+                          GTK_STYLE_PROPERTY_BORDER_RADIUS, &radius, NULL);
+    if (radius < 0) radius = 0;
+    if (radius == g_state.corner_radius) return;
+    g_state.corner_radius = radius;
+    app_logger_log("Window corner radius from theme: %d", radius);
+    if (g_state.content) gtk_widget_queue_draw(g_state.content);
+}
+
 // ── version ─────────────────────────────────────────────────────────────────
 
 const char *app_version(void) {
@@ -1317,6 +1334,8 @@ static gboolean on_window_state(GtkWidget *w, GdkEventWindowState *ev, gpointer 
 static void build_headerbar(void) {
     GtkWidget *hb = gtk_header_bar_new();
     g_state.headerbar = hb;
+    g_signal_connect(hb, "style-updated", G_CALLBACK(on_headerbar_style_updated), NULL);
+    on_headerbar_style_updated(hb, NULL);
     // No theme-drawn window controls — compact replacements are packed below.
     gtk_header_bar_set_show_close_button(GTK_HEADER_BAR(hb), FALSE);
     // Hide the title text, like macOS titleVisibility(.hidden).

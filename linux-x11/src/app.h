@@ -78,6 +78,14 @@ typedef struct AppState {
     // The headerbar the frame was wearing when the menu went away: what the
     // frame gives up on the way out and takes back on the way in.
     int hidden_bar_height;
+
+    // The radius the desktop's theme rounds a window's corners by, in logical
+    // pixels - read off the headerbar, which the theme rounds along the top.
+    // The content area finishes the shape along the bottom with the same
+    // number, so it is round where the theme is (Yaru) and square where the
+    // theme is (PiXflat), or where it squares a window off itself: maximized,
+    // tiled, or with no compositor to put transparent corners on.
+    int corner_radius;
 } AppState;
 
 extern AppState g_state;

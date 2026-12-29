@@ -294,6 +294,20 @@ static gboolean on_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
     cairo_paint(cr);
     cairo_restore(cr);
 
+    // Everything drawn from here on stays inside the window's shape: the
+    // bottom corners are rounded by what the theme rounds the headerbar's top
+    // ones by, or the screenshot flash and the crop wash would square off a
+    // window the theme made round. The clip starts one radius above the top
+    // edge - the headerbar is glued on there, and a notch would show. Not in
+    // fullscreen: a display has no corners of its own to round.
+    double radius = g_state.is_fullscreen ? 0 : g_state.corner_radius;
+    radius = MIN(radius, MIN(W, H) / 2);
+    cairo_save(cr);
+    if (radius > 0) {
+        rounded_rect(cr, 0, -radius, W, H + radius, radius);
+        cairo_clip(cr);
+    }
+
     // Self-diagnosis: transparency needs a compositor AND a 32-bit ARGB
     // visual. Draw what is missing as top-centered black pills with white
     // text — the same message style as the macOS shell.
@@ -402,6 +416,7 @@ static gboolean on_draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
         cairo_set_source_rgba(cr, 1, 1, 1, flash_opacity);
         cairo_paint(cr);
     }
+    cairo_restore(cr);
     return FALSE;
 }
 
