@@ -13,6 +13,8 @@ import SHOT from "./assets/pob-overlay.webp";
 const { github } = meta.repositories[0];
 const cliDocs = `/pob/docs?content=${encodeURIComponent("[note]01_Pob:07_CLI.md")}`;
 
+const macroDocs = "/pob/macropsl/docs";
+
 const Pob = () => {
   const { t, language, languages, setLanguage } = useStrings();
   const { platform, version, platforms, arch, arches, setArch, hrefFor, href, releasesHref } = useRelease();
@@ -114,6 +116,11 @@ const Pob = () => {
           {t.footnoteBefore}
           <a className={styles.link} href="/psl">PSL</a>
           {t.footnoteAfter}
+        </p>
+        <p className={styles.footnote}>
+          {t.macroNoteBefore}
+          <a className={styles.link} href={macroDocs} target="_blank" rel="noopener">{t.macroNoteLink}</a>
+          {t.macroNoteAfter}
         </p>
       </section>
 

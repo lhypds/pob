@@ -34,6 +34,9 @@ const STRINGS = {
     macroLedeMiddle: " delimiters, and that instruction is answered from what is on screen before the line runs. So a step can say ",
     macroLedeEmphasis: "the message box",
     macroLedeAfter: " instead of guessing at a coordinate that moves the next time the window resizes.",
+    macroNoteBefore: "The syntax and every function: ",
+    macroNoteLink: "the Macro PSL docs",
+    macroNoteAfter: ".",
     footnoteBefore: "The instruction language is ",
     footnoteAfter: ", written by the same hand and usable on its own.",
     macro: {
@@ -182,6 +185,9 @@ const STRINGS = {
     macroLedeMiddle: " 包住一句指令；在这一行真正执行之前，这句指令会根据屏幕上的内容得到回答。于是一步可以直接说",
     macroLedeEmphasis: "「消息框」",
     macroLedeAfter: "，而不用去猜一个下次窗口一改大小就失效的坐标。",
+    macroNoteBefore: "语法和每一个函数：",
+    macroNoteLink: "Macro PSL 文档",
+    macroNoteAfter: "。",
     footnoteBefore: "这门指令语言是 ",
     footnoteAfter: "，出自同一人之手，也可以单独使用。",
     macro: {
@@ -330,6 +336,9 @@ const STRINGS = {
     macroLedeMiddle: " で囲んで持たせます。その指示は、行が実行される前に画面の内容から答えが決まります。だから一手を",
     macroLedeEmphasis: "「メッセージ欄」",
     macroLedeAfter: "と書けます。ウィンドウの大きさが変わった途端にずれる座標を当てにいく必要はありません。",
+    macroNoteBefore: "構文とすべての関数は ",
+    macroNoteLink: "Macro PSL ドキュメント",
+    macroNoteAfter: " に。",
     footnoteBefore: "この指示の言語は ",
     footnoteAfter: "。同じ手で書かれ、単体でも使えます。",
     macro: {
@@ -478,6 +487,9 @@ const STRINGS = {
     macroLedeMiddle: ", et cette instruction reçoit sa réponse d'après ce qui est à l'écran avant que la ligne ne s'exécute. Une étape peut donc dire ",
     macroLedeEmphasis: "la zone de message",
     macroLedeAfter: " au lieu de deviner une coordonnée qui bougera au prochain redimensionnement de la fenêtre.",
+    macroNoteBefore: "La syntaxe et toutes les fonctions : ",
+    macroNoteLink: "la documentation de Macro PSL",
+    macroNoteAfter: ".",
     footnoteBefore: "Le langage d'instructions est ",
     footnoteAfter: ", écrit par la même main et utilisable seul.",
     macro: {
@@ -626,6 +638,9 @@ const STRINGS = {
     macroLedeMiddle: ", y esa instrucción se responde a partir de lo que hay en pantalla antes de que la línea se ejecute. Así, un paso puede decir ",
     macroLedeEmphasis: "el cuadro de mensaje",
     macroLedeAfter: " en vez de adivinar una coordenada que se moverá la próxima vez que cambie el tamaño de la ventana.",
+    macroNoteBefore: "La sintaxis y todas las funciones: ",
+    macroNoteLink: "la documentación de Macro PSL",
+    macroNoteAfter: ".",
     footnoteBefore: "El lenguaje de instrucciones es ",
     footnoteAfter: ", escrito por la misma mano y utilizable por sí solo.",
     macro: {
@@ -774,6 +789,9 @@ const STRINGS = {
     macroLedeMiddle: "-Begrenzern, und diese Anweisung wird anhand dessen beantwortet, was auf dem Bildschirm steht, bevor die Zeile läuft. So kann ein Schritt ",
     macroLedeEmphasis: "das Nachrichtenfeld",
     macroLedeAfter: " sagen, statt eine Koordinate zu raten, die sich beim nächsten Ändern der Fenstergröße verschiebt.",
+    macroNoteBefore: "Die Syntax und jede Funktion: ",
+    macroNoteLink: "die Macro-PSL-Dokumentation",
+    macroNoteAfter: ".",
     footnoteBefore: "Die Anweisungssprache ist ",
     footnoteAfter: ", aus derselben Hand und auch für sich allein nutzbar.",
     macro: {
