@@ -1635,8 +1635,10 @@ static void install_css(void) {
         // matched none of them (PiXflat's is a grey-blue). Every state is
         // spelled out because a rule here outranks the theme's whole sheet —
         // hover, pressed and insensitive would otherwise all be plain black on
-        // white. These sit above the two bare-text buttons' rules below, which
-        // tie on specificity and so keep their own background and border.
+        // white. The buttons have no border: the glyph is the button, and the
+        // grey under the pointer is what says where it ends. These sit above
+        // the two bare-text buttons' rules below, which tie on specificity and
+        // so keep their own background.
         "window.pob-window headerbar {\n"
         "  background-image: none; background-color: " POB_BAR_BG_CSS ";\n"
         "  color: " POB_BAR_FG_CSS "; box-shadow: none;\n"
@@ -1644,7 +1646,7 @@ static void install_css(void) {
         "}\n"
         "window.pob-window headerbar button {\n"
         "  background-image: none; background-color: " POB_BAR_BG_CSS ";\n"
-        "  color: " POB_BAR_FG_CSS "; border: 1px solid " POB_BAR_BORDER_CSS ";\n"
+        "  color: " POB_BAR_FG_CSS "; border: none;\n"
         "  box-shadow: none; text-shadow: none; -gtk-icon-shadow: none;\n"
         "}\n"
         "window.pob-window headerbar button:hover {\n"
@@ -1690,7 +1692,6 @@ static void install_css(void) {
         "window.pob-window headerbar button.pob-close:hover,\n"
         "window.pob-window headerbar button.pob-close:active {\n"
         "  background-color: " POB_CLOSE_HOVER_CSS "; color: #FFFFFF;\n"
-        "  border-color: " POB_CLOSE_HOVER_CSS ";\n"
         "}\n"
         // Qualified as far as the rules above, which would otherwise repaint
         // an active or recording button black.
