@@ -12,7 +12,7 @@
         --dim: #777;
         --rule: #e6e6e6;
         --page: 630px;
-        --control: 36px;
+        --control: 46px;
         --code: "Fira Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       }
 
@@ -53,10 +53,10 @@
       button.item {
         display: flex;
         align-items: center;
-        gap: 10px;
+        gap: 14px;
         width: 100%;
-        min-height: 38px;
-        padding: 5px 10px;
+        min-height: 56px;
+        padding: 10px 12px;
         border: 0;
         border-radius: 0;
         -webkit-appearance: none;
@@ -93,8 +93,8 @@
 
       .icon {
         flex: none;
-        width: 26px;
-        height: 26px;
+        width: 36px;
+        height: 36px;
         display: flex;
         align-items: center;
         justify-content: center;
@@ -115,46 +115,38 @@
       }
 
       .icon svg {
-        width: 14px;
-        height: 14px;
+        width: 18px;
+        height: 18px;
       }
 
       .icon .glyph {
         font-family: var(--code);
-        font-size: 8px;
+        font-size: 10px;
         font-weight: 600;
       }
 
-      /* Name and what it does on one line, the second giving way first: the
-         row is a button to find and press, and the name is what finds it. */
       .text {
         flex: 1;
         min-width: 0;
-        display: flex;
-        align-items: baseline;
-        gap: 10px;
       }
 
       .name {
-        flex: none;
-        font-size: 14px;
+        display: block;
+        font-size: 15px;
         font-weight: 500;
       }
 
       .what {
-        flex: 1;
-        min-width: 0;
-        font-size: 12px;
+        display: block;
+        margin-top: 2px;
+        font-size: 13px;
         color: var(--dim);
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
       }
 
       .state {
         flex: none;
         font-family: var(--code);
-        font-size: 11px;
+        font-size: 12px;
         color: var(--dim);
         min-width: 32px;
         text-align: right;
