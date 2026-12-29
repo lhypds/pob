@@ -51,6 +51,8 @@ Two kinds of thing, told apart by the address: what a program calls is under
 | `POST` | `/api/control` | One command, as `text/plain` — typing, keycode, mouse |
 | `GET` | `/api/status` | The instance's state, as JSON |
 | `POST` | `/api/menu/<action>` | Presses a toolbar button |
+| `GET` | `/api/files?path=…` | Lists one of the instance's folders |
+| `GET`, `PUT` | `/api/file?path=…` | Reads one of its files, or replaces it — see [Web UI](#Pob:Web_UI) |
 
 ```
 curl -o now.png                         http://192.168.1.40:8033/api/screen

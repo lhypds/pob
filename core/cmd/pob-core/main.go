@@ -251,6 +251,9 @@ func main() {
 	client.Handle("stream.toggle", func(params map[string]any) {
 		toggleStream(!srv.Streaming())
 	})
+	// The menu page's file buttons read and write the instance's files through
+	// the server rather than opening them on this machine — see server/files.go.
+	srv.SetFiles(cfg.Root, store.InstanceDir())
 	srv.SetMenu(&menu{ui: ui, br: br, runner: runner, srv: srv, io: io, stream: toggleStream})
 
 	// The control server lets the `pob` CLI drive this instance; it always

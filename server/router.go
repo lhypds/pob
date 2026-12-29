@@ -25,6 +25,8 @@ import (
 //	POST /api/control         one command: typing, keycode, mouse
 //	GET  /api/status          the instance's state, as JSON
 //	POST /api/menu/<action>   press a toolbar button
+//	GET  /api/files           what is in one of the instance's folders
+//	GET  /api/file            one of its files; PUT replaces it
 //
 // The picture is under /api and never at a page's address: the shortest thing
 // to type on the network answers with the index, not with someone's screen.
@@ -71,6 +73,10 @@ func (s *Server) routeAPI(w http.ResponseWriter, r *http.Request, name string) {
 		s.serveStatus(w, r)
 	case strings.HasPrefix(name, "menu/"):
 		s.serveMenu(w, r, strings.TrimPrefix(name, "menu/"))
+	case name == "files":
+		s.serveFiles(w, r)
+	case name == "file":
+		s.serveFile(w, r)
 	default:
 		http.NotFound(w, r)
 	}

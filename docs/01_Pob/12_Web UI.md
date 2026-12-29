@@ -172,9 +172,56 @@ buttons' names: `settings`, `instance`, `logs`, `log`, `applog`, `macro`,
 `menu` (hide or show it), and `io`, which puts up the [IO](#Pob:IO) dialog in
 the window on the machine — IO is set there, not from a page.
 
-The buttons that open a file open it on the machine, in the editor its
-`settings.json` names — which is what pressing them does. Target and Crop turn
-their modes on over the window, where the pointer still has to do the hovering.
+The six buttons that open something — Settings, Instance, Logs, .log, app.log
+and Macro PSL — open it in the page, not on the machine: whoever pressed one is
+holding a phone or sitting at another desk, and an editor coming up on the
+machine's own screen is an editor nobody is looking at. A sheet comes up over
+the page instead:
+
+- **Settings** and **Macro PSL** are one file each, `settings.json` and
+  `src/main.macro.psl`, to read and edit. A macro that has never been recorded
+  opens empty, and the first save creates it.
+- **.log** and **app.log** are the two logs, read-only and opened at their last
+  line. A log past two megabytes comes as its end.
+- **Logs** lists the sessions, newest first; pick one, then a file in it, to
+  read it. Read-only, pictures included.
+- **Instance** is the instance's whole directory to browse, and a file picked
+  in it can be edited — the macros under `src/`, `io.json`, `instance.json`.
+  The logs, the lock file and the pictures stay read-only wherever they are
+  reached from.
+
+Save is ⌘S or Ctrl-S as well as the button. A `.json` file that does not parse
+is not saved, since a `settings.json` Pob cannot read is a Pob on its defaults.
+A file that changed on the machine after it was opened — a recording appended
+to the macro, the shell rewrote `instance.json` — is not overwritten either:
+the page says so, and takes Reload to see it or a second Save to overwrite it.
+Closing with edits unsaved takes a second press too.
+
+Underneath are three addresses, which a script can use as well as the page:
+
+```
+curl "http://192.168.1.40:8033/api/files?path=instance/logs"
+curl "http://192.168.1.40:8033/api/file?path=instance/instance.log"
+curl -X PUT --data-binary @main.macro.psl "http://192.168.1.40:8033/api/file?path=instance/src/main.macro.psl"
+```
+
+A path is `settings.json`, `app.log`, or `instance` and anything below it —
+this instance's directory, without its id — and nothing else can be named: not
+another instance, not anything above `~/.pob`, not through a link that leads
+out. A read answers with `X-Pob-Modified`, `X-Pob-Writable` and
+`X-Pob-Truncated`; a `PUT` that sends `X-Pob-Modified` back is refused with
+`409` when the file has changed since, and one without it overwrites. A write
+takes a megabyte at most.
+
+The macro is a program — it can `run` a shell line — so writing it and pressing
+Execute is running a command on the machine. That is no more than this port
+already gives, since `/api/control` is the machine's keyboard and mouse, and it
+is the same answer: `"server": false`, on a network that is not yours.
+
+The `POST /api/menu/settings` and the other five still do what they did, and
+open the file on the machine; the page no longer calls them. Target and Crop
+turn their modes on over the window, where the pointer still has to do the
+hovering.
 
 It is the page for a Pob that is [fullscreen](#Pob:UI) — nothing
 on its screen is Pob's to press — and for one across the room. It can start a

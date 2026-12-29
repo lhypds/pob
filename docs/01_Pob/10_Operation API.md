@@ -34,6 +34,8 @@ One instance answers on a port, so the address carries no instance ID.
 | `GET` | `/api/screen` | A PNG of what the machine looks like right now, virtual cursor included — or something cheaper, on request |
 | `GET` | `/api/status` | What is running here, as JSON — the same facts `pob status` prints |
 | `POST` | `/api/menu/<action>` | Presses a toolbar button — `lock`, `record`, `execute`, `screenshot`, … — flipping a toggle, or setting it with a body of `{"on": true}`. Answers with the toolbar's state |
+| `GET` | `/api/files?path=…` | Lists one of the instance's folders, for the menu page's file buttons |
+| `GET`, `PUT` | `/api/file?path=…` | Reads `settings.json`, `app.log` or a file under the instance, or replaces it — see [Web UI](#Pob:Web_UI) |
 
 The pages a person opens are beside it, outside `/api` — `/` (the index),
 `/control`, `/view` and `/menu`; see [Web UI](#Pob:Web_UI). Anything else

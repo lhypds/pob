@@ -105,8 +105,9 @@ type Server struct {
 	// The toolbar, for the menu page (menu.go), and the instance's IO, for
 	// knowing whose frame this is (io.go). Nil until the instance hands them
 	// in; a test server has neither.
-	menu Menu
-	io   IOControl
+	menu  Menu
+	io    IOControl
+	files *files
 }
 
 // New prepares the server. instance is the instance id, which /api/status
