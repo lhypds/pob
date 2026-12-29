@@ -256,6 +256,7 @@ public partial class App : Application
         _overlay.EnterFullscreen();
 
         _toolbar.Hide();
+        _overlay.SetStandsAlone(true);
         // Hiding a window does not hide the windows it owns, but the overlay is
         // the whole of Pob now — cheap insurance against a WPF that disagrees.
         if (!_overlay.IsVisible) _overlay.Show();
@@ -287,6 +288,9 @@ public partial class App : Application
             _overlay.ExitFullscreen();
             ApplyCombinedFrame(_windowedFrame.IsEmpty ? CombinedFrame() : _windowedFrame);
             _toolbar.Show();
+            // After the toolbar is back, so the taskbar is never without a
+            // button of Pob's in between.
+            _overlay.SetStandsAlone(false);
             _toolbar.Activate();
         }
 

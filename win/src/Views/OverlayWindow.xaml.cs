@@ -80,6 +80,23 @@ public partial class OverlayWindow : Window
         PreviewMouseMove += OnPreviewMove;
         PreviewMouseLeftButtonUp += OnPreviewLeftButtonUp;
         ContentArea.SizeChanged += (_, e) => ClipContentToCorners(e.NewSize);
+        // The taskbar button this window carries while it stands alone reads
+        // the same as the toolbar's.
+        Title = $"Pob {AppState.Version}";
+        // Only ever closed from that button ("Close window") or Alt+F4, and
+        // either way the toolbar is off screen then: an app left running with
+        // no window at all is one nothing but Task Manager could end.
+        Closed += (_, _) => Application.Current.Shutdown();
+    }
+
+    // The taskbar button belongs to the toolbar window, and goes with it when
+    // a hidden menu or fullscreen takes that off the screen — which would
+    // leave Pob running with nothing in the taskbar to find it by, or to close
+    // it from. So this window takes the button over for as long as it is the
+    // only one of the two on screen.
+    public void SetStandsAlone(bool alone)
+    {
+        if (ShowInTaskbar != alone) ShowInTaskbar = alone;
     }
 
     // The overlay as the whole display: no toolbar above it to finish the shape

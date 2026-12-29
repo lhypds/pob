@@ -173,10 +173,12 @@ public static class AppState
         if (hidden)
         {
             Toolbar.Hide();
+            Overlay?.SetStandsAlone(true);
         }
         else
         {
             Toolbar.Show();
+            Overlay?.SetStandsAlone(false);
             Toolbar.Activate();
         }
         Overlay?.ContentView.InvalidateVisual();
