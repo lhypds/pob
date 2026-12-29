@@ -7,7 +7,7 @@
   display: flex;
   align-items: stretch;
   border: 1px solid var(--pob-ink);
-  border-radius: 14px;
+  border-radius: 16px;
   overflow: hidden;
   background: var(--pob-ink);
 }
@@ -50,4 +50,12 @@
 .copy:focus-visible {
   outline: 2px solid var(--pob-on-ink);
   outline-offset: -4px;
+}
+
+/* The radius every code block on these pages takes: 16px, and 14px on a
+   narrow screen. */
+@media (max-width: 600px) {
+  .line {
+    border-radius: 14px;
+  }
 }

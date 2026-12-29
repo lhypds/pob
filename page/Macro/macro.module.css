@@ -1,6 +1,6 @@
 .macro {
   border: 1px solid var(--pob-hairline);
-  border-radius: 28px;
+  border-radius: 16px;
   overflow: hidden;
   background: var(--pob-ground);
 }
@@ -142,6 +142,6 @@
 
 @media (max-width: 600px) {
   .macro {
-    border-radius: 22px;
+    border-radius: 14px;
   }
 }

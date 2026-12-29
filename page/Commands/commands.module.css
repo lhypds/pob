@@ -27,7 +27,7 @@
   font-variant-ligatures: none;
   overflow-x: auto;
   white-space: pre;
-  border-radius: 14px;
+  border-radius: 16px;
 }
 
 .detail {
@@ -35,4 +35,12 @@
   max-width: 42em;
   font-size: 14px;
   color: var(--pob-muted);
+}
+
+/* The radius every code block on these pages takes: 16px, and 14px on a
+   narrow screen. */
+@media (max-width: 600px) {
+  .command {
+    border-radius: 14px;
+  }
 }
