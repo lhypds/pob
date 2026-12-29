@@ -18,6 +18,14 @@
 
 #define POB_ACCENT_CSS "#007AFF"
 #define POB_RED_CSS "#FF3B30" // SwiftUI Color.red = systemRed
+// The titlebar's own palette: white with black text and buttons, fixed rather
+// than taken from the desktop's GTK theme.
+#define POB_BAR_BG_CSS "#FFFFFF"
+#define POB_BAR_FG_CSS "#000000"
+#define POB_BAR_BORDER_CSS "#B4B4B4"
+#define POB_BAR_HOVER_CSS "#ECECEC"
+#define POB_BAR_PRESSED_CSS "#D8D8D8"
+#define POB_BAR_DISABLED_CSS "#A0A0A0"
 
 // Where the dot a hidden menu leaves behind sits, and how big it is — shared by
 // the view that draws it (content_view.c) and the input shape that has to keep

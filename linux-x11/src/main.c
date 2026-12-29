@@ -1585,8 +1585,38 @@ static void install_css(void) {
         "window.pob-window, window.pob-window decoration {\n"
         "  background-color: rgba(0, 0, 0, 0); background-image: none;\n"
         "}\n"
-        ".pob-active { color: " POB_ACCENT_CSS "; }\n"
-        ".pob-recording { color: " POB_RED_CSS "; }\n"
+        // The titlebar is white with black text and black buttons whatever the
+        // desktop theme is: a headerbar takes the GTK theme's colors, which
+        // are not the window manager's, so beside other windows a themed one
+        // matched none of them (PiXflat's is a grey-blue). Every state is
+        // spelled out because a rule here outranks the theme's whole sheet —
+        // hover, pressed and insensitive would otherwise all be plain black on
+        // white. These sit above the two bare-text buttons' rules below, which
+        // tie on specificity and so keep their own background and border.
+        "window.pob-window headerbar {\n"
+        "  background-image: none; background-color: " POB_BAR_BG_CSS ";\n"
+        "  color: " POB_BAR_FG_CSS "; box-shadow: none;\n"
+        "  border-color: " POB_BAR_BORDER_CSS ";\n"
+        "}\n"
+        "window.pob-window headerbar button {\n"
+        "  background-image: none; background-color: " POB_BAR_BG_CSS ";\n"
+        "  color: " POB_BAR_FG_CSS "; border: 1px solid " POB_BAR_BORDER_CSS ";\n"
+        "  box-shadow: none; text-shadow: none; -gtk-icon-shadow: none;\n"
+        "}\n"
+        "window.pob-window headerbar button:hover {\n"
+        "  background-color: " POB_BAR_HOVER_CSS ";\n"
+        "}\n"
+        "window.pob-window headerbar button:active,\n"
+        "window.pob-window headerbar button:checked {\n"
+        "  background-color: " POB_BAR_PRESSED_CSS ";\n"
+        "}\n"
+        "window.pob-window headerbar button:disabled {\n"
+        "  color: " POB_BAR_DISABLED_CSS ";\n"
+        "}\n"
+        // Qualified as far as the rules above, which would otherwise repaint
+        // an active or recording button black.
+        "window.pob-window headerbar button.pob-active { color: " POB_ACCENT_CSS "; }\n"
+        "window.pob-window headerbar button.pob-recording { color: " POB_RED_CSS "; }\n"
         ".pob-inslog-label { font-family: monospace; font-size: 7pt; }\n"
         // App name at the leading edge: bare text like the instance id beside
         // it, a touch larger and in the UI font. Same qualified selector, for
