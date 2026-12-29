@@ -135,6 +135,11 @@
   color: var(--pob-ink);
 }
 
+/* What a slot was filled with, standing where the slot was. */
+.fill {
+  color: var(--pob-accent);
+}
+
 .answer {
   color: var(--pob-accent);
   font-weight: 700;
