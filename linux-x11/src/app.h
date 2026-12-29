@@ -26,6 +26,7 @@
 #define POB_BAR_HOVER_CSS "#ECECEC"
 #define POB_BAR_PRESSED_CSS "#D8D8D8"
 #define POB_BAR_DISABLED_CSS "#A0A0A0"
+#define POB_CLOSE_HOVER_CSS "#E81123" // the Windows shell's close hover
 
 // Where the dot a hidden menu leaves behind sits, and how big it is — shared by
 // the view that draws it (content_view.c) and the input shape that has to keep

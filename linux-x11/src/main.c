@@ -237,6 +237,61 @@ static GtkWidget *icon_button(const char *const icon_names[], const char *toolti
     return btn;
 }
 
+// The two buttons that carry a word rather than an icon, IO and .log.
+//
+// The word is drawn here, not left to a GtkLabel, because a label centers the
+// font's line box and a word is not centered in its line box: "IO" has no
+// descenders and ".log" hangs one, so each sat off the middle by however much
+// the desktop's monospace font leaves above and below — a different amount on
+// every machine. Centering the ink itself puts both in the middle of the
+// button whatever the font is, the way the drawn icons are.
+static gboolean on_tool_text_draw(GtkWidget *w, cairo_t *cr, gpointer d) {
+    (void)d;
+    const char *text = g_object_get_data(G_OBJECT(w), "pob-text");
+    if (!text) return FALSE;
+    PangoLayout *layout = gtk_widget_create_pango_layout(w, text);
+    PangoRectangle ink;
+    pango_layout_get_pixel_extents(layout, &ink, NULL);
+    GdkRGBA fg;
+    gtk_style_context_get_color(gtk_widget_get_style_context(w),
+                                gtk_widget_get_state_flags(w), &fg);
+    gdk_cairo_set_source_rgba(cr, &fg);
+    cairo_move_to(cr,
+                  (gtk_widget_get_allocated_width(w) - ink.width) / 2.0 - ink.x,
+                  (gtk_widget_get_allocated_height(w) - ink.height) / 2.0 - ink.y);
+    pango_cairo_show_layout(cr, layout);
+    g_object_unref(layout);
+    return FALSE;
+}
+
+// As wide as the word and as tall as an icon, so a word button is the height
+// of the icon buttons beside it. Again whenever the style changes: the font
+// is the theme's until the window's CSS reaches the widget.
+static void size_tool_text(GtkWidget *w) {
+    const char *text = g_object_get_data(G_OBJECT(w), "pob-text");
+    PangoLayout *layout = gtk_widget_create_pango_layout(w, text);
+    PangoRectangle ink;
+    pango_layout_get_pixel_extents(layout, &ink, NULL);
+    gtk_widget_set_size_request(w, MAX(ink.width, POB_ICON_SIZE), POB_ICON_SIZE);
+    g_object_unref(layout);
+}
+
+static GtkWidget *text_tool_button(const char *text, const char *tooltip) {
+    GtkWidget *btn = gtk_button_new();
+    GtkWidget *area = gtk_drawing_area_new();
+    g_object_set_data(G_OBJECT(area), "pob-text", (gpointer)text);
+    gtk_style_context_add_class(gtk_widget_get_style_context(area), "pob-inslog-label");
+    gtk_widget_set_halign(area, GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(area, GTK_ALIGN_CENTER);
+    g_signal_connect(area, "draw", G_CALLBACK(on_tool_text_draw), NULL);
+    g_signal_connect(area, "style-updated", G_CALLBACK(size_tool_text), NULL);
+    size_tool_text(area);
+    gtk_container_add(GTK_CONTAINER(btn), area);
+    gtk_widget_set_tooltip_text(btn, tooltip);
+    gtk_widget_set_valign(btn, GTK_ALIGN_CENTER);
+    return btn;
+}
+
 static void set_active_class(GtkWidget *btn, const char *cls, gboolean active) {
     GtkStyleContext *ctx = gtk_widget_get_style_context(btn);
     if (active)
@@ -1085,23 +1140,11 @@ void app_set_io_state(const char *mode, const char *label) {
 }
 
 static GtkWidget *build_io_button(void) {
-    GtkWidget *btn = gtk_button_new();
-    GtkWidget *label = gtk_label_new("IO");
-    gtk_style_context_add_class(gtk_widget_get_style_context(label), "pob-inslog-label");
-    gtk_container_add(GTK_CONTAINER(btn), label);
-    gtk_widget_set_tooltip_text(btn, IO_TOOLTIP);
-    gtk_widget_set_valign(btn, GTK_ALIGN_CENTER);
-    return btn;
+    return text_tool_button("IO", IO_TOOLTIP);
 }
 
 static GtkWidget *build_inslog_button(void) {
-    GtkWidget *btn = gtk_button_new();
-    GtkWidget *label = gtk_label_new(".log");
-    gtk_style_context_add_class(gtk_widget_get_style_context(label), "pob-inslog-label");
-    gtk_container_add(GTK_CONTAINER(btn), label);
-    gtk_widget_set_tooltip_text(btn, "Instance Log — Alt for app.log");
-    gtk_widget_set_valign(btn, GTK_ALIGN_CENTER);
-    return btn;
+    return text_tool_button(".log", "Instance Log — Alt for app.log");
 }
 
 // The app name at the very leading edge, and the way to the About box. macOS
@@ -1271,6 +1314,7 @@ static void build_headerbar(void) {
     GtkWidget *minimize_btn = icon_button(ICONS_MINIMIZE, "Minimize");
     maximize_btn = icon_button(ICONS_MAXIMIZE, "Maximize");
     GtkWidget *close_btn = icon_button(ICONS_CLOSE, "Close");
+    gtk_style_context_add_class(gtk_widget_get_style_context(close_btn), "pob-close");
 
     g_signal_connect(settings_btn, "clicked", G_CALLBACK(on_settings_clicked), NULL);
     g_signal_connect(instance_btn, "clicked", G_CALLBACK(on_instance_clicked), NULL);
@@ -1612,6 +1656,26 @@ static void install_css(void) {
         "}\n"
         "window.pob-window headerbar button:disabled {\n"
         "  color: " POB_BAR_DISABLED_CSS ";\n"
+        "}\n"
+        // The frame around the window. Where the window manager leaves the
+        // shadow band out (GTK's "solid-csd": openbox and the like), the theme
+        // draws a solid frame in its place — a border ring and a band of its
+        // own titlebar color inside it — and that frame ran along the top of
+        // the white bar in the theme's color. Both take the bar's colors
+        // instead. The band is an inset shadow so the frame keeps the theme's
+        // width, which the window's placement is measured against; it is
+        // spread wider than any theme pads the frame, and what runs under the
+        // content is cleared with everything else there.
+        "window.pob-window.solid-csd decoration {\n"
+        "  border-color: " POB_BAR_BORDER_CSS ";\n"
+        "  box-shadow: inset 0 0 0 8px " POB_BAR_BG_CSS ";\n"
+        "}\n"
+        // Close turns red under the pointer, with a white glyph — the same
+        // hover the Windows shell gives its close button.
+        "window.pob-window headerbar button.pob-close:hover,\n"
+        "window.pob-window headerbar button.pob-close:active {\n"
+        "  background-color: " POB_CLOSE_HOVER_CSS "; color: #FFFFFF;\n"
+        "  border-color: " POB_CLOSE_HOVER_CSS ";\n"
         "}\n"
         // Qualified as far as the rules above, which would otherwise repaint
         // an active or recording button black.
