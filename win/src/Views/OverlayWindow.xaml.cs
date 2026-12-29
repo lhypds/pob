@@ -69,9 +69,19 @@ public partial class OverlayWindow : Window
     // constant, because fullscreen squares the shape off: the rounding is there
     // to finish the window the toolbar starts, and a display has no corners of
     // its own to round.
-    // 8 DIPs is what Windows 11 rounds its own top-level windows by.
-    private const double WindowCornerRadius = 8;
-    private double _cornerRadius = WindowCornerRadius;
+    // The radius itself is the system's - NativeMethods.WindowCornerRadius -
+    // and is only known once there is a window to ask about, so the shape
+    // starts out square and OnSourceInitialized rounds it.
+    private double _windowCornerRadius;
+    private double _cornerRadius;
+    private bool _fullscreen;
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        _windowCornerRadius = NativeMethods.WindowCornerRadius(Hwnd);
+        if (!_fullscreen) SetCornerRadius(_windowCornerRadius);
+    }
 
     public OverlayWindow()
     {
@@ -101,10 +111,18 @@ public partial class OverlayWindow : Window
 
     // The overlay as the whole display: no toolbar above it to finish the shape
     // of, and nothing to grab it by. App.EnterFullscreen has already placed it.
-    public void EnterFullscreen() => SetCornerRadius(0);
+    public void EnterFullscreen()
+    {
+        _fullscreen = true;
+        SetCornerRadius(0);
+    }
 
     // Back under the toolbar, with the bottom corners it finishes the shape of.
-    public void ExitFullscreen() => SetCornerRadius(WindowCornerRadius);
+    public void ExitFullscreen()
+    {
+        _fullscreen = false;
+        SetCornerRadius(_windowCornerRadius);
+    }
 
     private void SetCornerRadius(double radius)
     {

@@ -267,6 +267,47 @@ internal static class NativeMethods
     public static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute,
                                                    out int pvAttribute, int cbAttribute);
 
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmSetWindowAttribute(IntPtr hwnd, int dwAttribute,
+                                                   ref int pvAttribute, int cbAttribute);
+
+    // ── window corners ──────────────────────────────────────────────────────
+
+    // How a window asks the compositor to round it (or not to). Only a
+    // compositor that rounds windows at all knows the attribute.
+    public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+    public const int DWMWCP_DONOTROUND = 1;
+
+    // What a compositor that rounds top-level windows rounds them by, in DIPs.
+    // Windows publishes the number in its design guidance and nowhere a
+    // program can read it from, so it is written down here.
+    private const double RoundedWindowCornerRadius = 8;
+
+    private static double? _windowCornerRadius;
+
+    // The radius the system gives its own windows: 8 where the compositor
+    // rounds them, 0 where it leaves them square. Asked of the compositor, not
+    // read off the Windows version: it is handed the corner preference, and
+    // one that does not round windows refuses the attribute as unknown.
+    // The preference handed over is "do not round" - Pob's two windows draw
+    // their own corners, half the shape each, and rounding either one on all
+    // four sides would notch the seam between them.
+    public static double WindowCornerRadius(IntPtr hwnd)
+    {
+        if (_windowCornerRadius is double known) return known;
+        int preference = DWMWCP_DONOTROUND;
+        bool rounds;
+        try
+        {
+            rounds = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE,
+                                           ref preference, sizeof(int)) == 0;
+        }
+        catch (Exception) { rounds = false; }
+        double radius = rounds ? RoundedWindowCornerRadius : 0;
+        _windowCornerRadius = radius;
+        return radius;
+    }
+
     // ── placing a launched window ───────────────────────────────────────────
     //
     // The rest of what a launch() needs on top of the enumeration above: whose

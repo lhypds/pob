@@ -17,7 +17,7 @@
          bottom corners are rounded to finish the shape the toolbar window
          starts; the content is clipped to match in the code-behind, since a
          Border rounds its own background but not what is drawn inside it. -->
-    <Border x:Name="Root" Background="#338E8E93" CornerRadius="0,0,8,8">
+    <Border x:Name="Root" Background="#338E8E93">
         <views:ContentView x:Name="ContentArea"/>
     </Border>
 </Window>

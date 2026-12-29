@@ -53,6 +53,15 @@ public partial class ToolbarWindow : Window
         macroPoll.Start();
     }
 
+    // The top corners take the system's radius, the same one the overlay
+    // finishes the shape with - known only once there is a window to ask about.
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        double radius = NativeMethods.WindowCornerRadius(new WindowInteropHelper(this).Handle);
+        Bar.CornerRadius = new CornerRadius(radius, radius, 0, 0);
+    }
+
     private void RefreshMacroDot()
     {
         bool has = !string.IsNullOrWhiteSpace(SettingsService.GetMacro());
