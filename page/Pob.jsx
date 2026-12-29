@@ -11,7 +11,7 @@ import styles from "./pob.module.css";
 import SHOT from "./assets/pob-overlay.webp";
 
 const { github } = meta.repositories[0];
-const cliDocs = `${github}/blob/master/docs/Pob/07_CLI.md`;
+const cliDocs = `/pob/docs?content=${encodeURIComponent("[note]01_Pob:07_CLI.md")}`;
 
 const Pob = () => {
   const { t, language, languages, setLanguage } = useStrings();
@@ -33,6 +33,7 @@ const Pob = () => {
         <a className={styles.home} href="/apps">apps</a>
         <span className={styles.crumb}>/</span>
         <span className={styles.crumb}>pob</span>
+        <a className={styles.docs} href="/pob/docs">{t.docs}</a>
         <LanguageSwitcher language={language} languages={languages} onChange={setLanguage} />
       </nav>
 
