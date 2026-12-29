@@ -801,6 +801,43 @@ static gboolean poll_has_macro(gpointer d) {
     return G_SOURCE_CONTINUE;
 }
 
+// The IO mode as the core last said it, for the state the menu page draws.
+static gchar *io_mode;
+
+// Tells the core what the toolbar's toggles are, whenever one has moved.
+//
+// Asked on a timer rather than said from each place a toggle changes: there
+// are a dozen of those — a button, the CLI, the menu page, the window manager
+// taking the window out of fullscreen, a macro appearing in the file — and a
+// state the menu page draws wrongly because one of them forgot is a button
+// that flips the wrong way. Nothing is sent while nothing has changed.
+static gboolean report_ui_state(gpointer d) {
+    (void)d;
+    static gchar *last;
+    CoreBridgeUIState st = {
+        .locked = g_state.is_locked,
+        .click_through = g_state.is_click_through,
+        .fullscreen = g_state.is_fullscreen,
+        .menu_hidden = g_state.is_menu_hidden,
+        .targeting = g_state.is_targeting,
+        .cropping = g_state.is_cropping,
+        .recording = g_state.is_recording,
+        .has_macro = has_macro,
+        .io = io_mode ? io_mode : "local",
+    };
+    gchar *now = g_strdup_printf("%d%d%d%d%d%d%d%d%s", st.locked, st.click_through,
+                                 st.fullscreen, st.menu_hidden, st.targeting,
+                                 st.cropping, st.recording, st.has_macro, st.io);
+    if (g_strcmp0(now, last) != 0) {
+        core_bridge_report_ui_state(&st);
+        g_free(last);
+        last = now;
+    } else {
+        g_free(now);
+    }
+    return G_SOURCE_CONTINUE;
+}
+
 static void sync_record_button(void) {
     // Filled while recording as well as red, like macOS (record.circle.fill).
     set_tool_icon(g_state.record_btn, g_state.is_recording ? "record.fill" : "record");
@@ -1127,6 +1164,8 @@ static void on_io_clicked(GtkButton *b, gpointer d) {
 #define IO_TOOLTIP "IO — where the frame comes from and the clicks go: this window, another Pob, or a camera and a pico-hid board"
 
 void app_set_io_state(const char *mode, const char *label) {
+    g_free(io_mode);
+    io_mode = g_strdup(mode && *mode ? mode : "local");
     if (!io_btn) return;
     gboolean remote = mode && *mode && !g_str_equal(mode, "local");
     set_active_class(io_btn, "pob-active", remote);
@@ -1952,6 +1991,8 @@ static void on_activate(GtkApplication *app, gpointer data) {
     app_logger_event(g_state.is_fullscreen ? "Pob started (fullscreen)" : "Pob started");
     mouse_service_init();
     core_bridge_start();
+    // After the core is there to hear it; the first tick says the whole state.
+    g_timeout_add(250, report_ui_state, NULL);
     user_input_init();
 }
 

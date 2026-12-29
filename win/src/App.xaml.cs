@@ -180,6 +180,8 @@ public partial class App : Application
         AppLogger.Event(AppState.IsFullscreen ? "Pob started (fullscreen)" : "Pob started");
         MouseService.Init();
         CoreBridge.Start();
+        // After the core is there to hear it; the first report says the whole state.
+        AppState.StartReportingUIState();
         UserInputMonitor.Start();
     }
 

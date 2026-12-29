@@ -133,6 +133,11 @@ public static class CoreBridge
         Notify("user.input", new Dictionary<string, object?>());
     }
 
+    // The toolbar's state, for /status and the menu page: what the toggles
+    // are, so a button pressed from a phone flips from where the window
+    // really is.
+    public static void ReportUIState(Dictionary<string, object?> state) => Notify("ui.state", state);
+
     public static void RecordingChanged(bool recording)
     {
         Notify("recording.changed", new Dictionary<string, object?> { ["recording"] = recording });
@@ -407,22 +412,52 @@ public static class CoreBridge
                 IoReply(parameters);
                 break;
 
-            // The IO button pressed from somewhere else — the menu page.
-            // Answered before the dialog goes up, since it is
-            // modal. The file buttons the same call can name are not this
-            // shell's to open yet.
+            // The rest of the toolbar, for the menu page.
+            case "ui.fullscreen":
+                AppState.SetFullscreen(MemberBool(parameters, "on", false));
+                if (id != null) RespondEmpty(id);
+                break;
+
+            case "ui.menuHidden":
+                AppState.SetMenuHidden(MemberBool(parameters, "hidden", false));
+                if (id != null) RespondEmpty(id);
+                break;
+
+            case "ui.target":
+                AppState.SetTargeting(MemberBool(parameters, "on", false));
+                if (id != null) RespondEmpty(id);
+                break;
+
+            case "ui.crop":
+                AppState.SetCropping(MemberBool(parameters, "on", false));
+                if (id != null) RespondEmpty(id);
+                break;
+
+            // The buttons that open something, pressed from somewhere else —
+            // the menu page: a file or a folder, which is the settings
+            // service's to know, or the IO dialog. Answered before anything
+            // goes up, since the IO dialog is modal.
             case "ui.open":
             {
                 string what = MemberString(parameters, "what", "");
-                if (what == "io")
+                Action? open = what switch
                 {
-                    if (id != null) RespondEmpty(id);
-                    AppState.ShowIODialog();
-                }
-                else if (id != null)
+                    "io" => AppState.ShowIODialog,
+                    "settings" => SettingsService.OpenSettingsFile,
+                    "instance" => SettingsService.OpenInstanceFolder,
+                    "logs" => SettingsService.OpenLogsFolder,
+                    "log" => SettingsService.OpenInstanceLog,
+                    "applog" => SettingsService.OpenAppLog,
+                    "macro" => SettingsService.OpenMacroFile,
+                    _ => null,
+                };
+                if (open == null)
                 {
-                    RespondError(id, $"nothing to open called {what}");
+                    if (id != null) RespondError(id, $"nothing to open called {what}");
+                    break;
                 }
+                if (id != null) RespondEmpty(id);
+                open();
                 break;
             }
 

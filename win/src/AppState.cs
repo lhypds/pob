@@ -284,8 +284,55 @@ public static class AppState
 
     // Where the frame comes from and the clicks go — "local", "pob" or
     // "hardware" — from the core's io.state: what the IO button is tinted by.
+    // The IO mode as the core last said it, for the state the menu page draws.
+    public static string IOMode = "local";
+
+    // Tells the core what the toolbar's toggles are, whenever one has moved.
+    //
+    // Asked on a timer rather than said from each place a toggle changes:
+    // there are a dozen of those — a button, the CLI, the menu page, the dot
+    // leaving fullscreen, a macro appearing in the file — and a state the menu
+    // page draws wrongly because one of them forgot is a button that flips the
+    // wrong way. Nothing is sent while nothing has changed.
+    private static string? _lastUIState;
+    private static System.Windows.Threading.DispatcherTimer? _uiStateTimer;
+
+    public static void StartReportingUIState()
+    {
+        if (_uiStateTimer != null) return;
+        _uiStateTimer = new System.Windows.Threading.DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(250),
+        };
+        _uiStateTimer.Tick += (_, _) => ReportUIState();
+        _uiStateTimer.Start();
+        ReportUIState();
+    }
+
+    private static void ReportUIState()
+    {
+        bool hasMacro = !string.IsNullOrWhiteSpace(SettingsService.GetMacro());
+        var state = new Dictionary<string, object?>
+        {
+            ["locked"] = IsLocked,
+            ["click_through"] = IsClickThrough,
+            ["fullscreen"] = IsFullscreen,
+            ["menu_hidden"] = IsMenuHidden,
+            ["targeting"] = IsTargeting,
+            ["cropping"] = IsCropping,
+            ["recording"] = IsRecording,
+            ["has_macro"] = hasMacro,
+            ["io"] = IOMode,
+        };
+        string now = string.Join("|", state.Select(pair => $"{pair.Key}={pair.Value}"));
+        if (now == _lastUIState) return;
+        _lastUIState = now;
+        CoreBridge.ReportUIState(state);
+    }
+
     public static void SetIOState(string mode, string label)
     {
+        IOMode = string.IsNullOrEmpty(mode) ? "local" : mode;
         Toolbar?.SetIOVisual(mode, label);
     }
 

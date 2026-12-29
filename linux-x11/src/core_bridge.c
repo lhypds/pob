@@ -197,6 +197,27 @@ void core_bridge_user_input(void) {
     notify("user.input", add_nothing, NULL);
 }
 
+static JsonBuilder *add_ui_state(JsonBuilder *b, gpointer data) {
+    const CoreBridgeUIState *st = data;
+    const struct { const char *name; gboolean value; } flags[] = {
+        {"locked", st->locked},         {"click_through", st->click_through},
+        {"fullscreen", st->fullscreen}, {"menu_hidden", st->menu_hidden},
+        {"targeting", st->targeting},   {"cropping", st->cropping},
+        {"recording", st->recording},   {"has_macro", st->has_macro},
+    };
+    for (gsize i = 0; i < G_N_ELEMENTS(flags); i++) {
+        json_builder_set_member_name(b, flags[i].name);
+        json_builder_add_boolean_value(b, flags[i].value);
+    }
+    json_builder_set_member_name(b, "io");
+    json_builder_add_string_value(b, st->io ? st->io : "local");
+    return b;
+}
+
+void core_bridge_report_ui_state(const CoreBridgeUIState *state) {
+    notify("ui.state", add_ui_state, (gpointer)state);
+}
+
 // Toolbar screenshot button: the Go core flashes, captures and saves the
 // shot, and records a takeScreenshot() macro line while recording.
 void core_bridge_take_screenshot(void) {
@@ -468,14 +489,40 @@ static void dispatch(JsonObject *msg) {
     } else if (g_str_equal(method, "io.reply")) {
         io_reply(params);
 
-    // The IO button pressed from somewhere else — the menu page.
-    // The file buttons the same call can name are not this shell's to open yet.
+    // The rest of the toolbar, for the menu page.
+    } else if (g_str_equal(method, "ui.fullscreen")) {
+        app_set_fullscreen(params && json_object_get_boolean_member_with_default(params, "on", FALSE));
+        if (id) core_bridge_respond_empty(id);
+
+    } else if (g_str_equal(method, "ui.menuHidden")) {
+        app_set_menu_hidden(params && json_object_get_boolean_member_with_default(params, "hidden", FALSE));
+        if (id) core_bridge_respond_empty(id);
+
+    } else if (g_str_equal(method, "ui.target")) {
+        app_set_targeting(params && json_object_get_boolean_member_with_default(params, "on", FALSE));
+        if (id) core_bridge_respond_empty(id);
+
+    } else if (g_str_equal(method, "ui.crop")) {
+        app_set_cropping(params && json_object_get_boolean_member_with_default(params, "on", FALSE));
+        if (id) core_bridge_respond_empty(id);
+
+    // The buttons that open something, pressed from somewhere else — the menu
+    // page: a file or a folder, which is the settings service's to know, or
+    // the IO dialog.
     } else if (g_str_equal(method, "ui.open")) {
         const gchar *what = params
             ? json_object_get_string_member_with_default(params, "what", "")
             : "";
-        if (g_str_equal(what, "io")) {
-            io_dialog_show();
+        gboolean known = TRUE;
+        if (g_str_equal(what, "io")) io_dialog_show();
+        else if (g_str_equal(what, "settings")) settings_open_settings_file();
+        else if (g_str_equal(what, "instance")) settings_open_instance_folder();
+        else if (g_str_equal(what, "logs")) settings_open_logs_folder();
+        else if (g_str_equal(what, "log")) settings_open_instance_log();
+        else if (g_str_equal(what, "applog")) settings_open_app_log();
+        else if (g_str_equal(what, "macro")) settings_open_macro_file();
+        else known = FALSE;
+        if (known) {
             if (id) core_bridge_respond_empty(id);
         } else if (id) {
             gchar *msg_text = g_strdup_printf("nothing to open called %s", what);

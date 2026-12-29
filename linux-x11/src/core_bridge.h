@@ -21,6 +21,15 @@ void core_bridge_take_screenshot(void);
 // core stops a macro that is operating this machine and writes the moment down
 // for the other instances on it. See user_input.c.
 void core_bridge_user_input(void);
+
+// The toolbar's state, for /status and the menu page: what the toggles are, so
+// a button pressed from a phone flips from where the window really is.
+typedef struct {
+    gboolean locked, click_through, fullscreen, menu_hidden;
+    gboolean targeting, cropping, recording, has_macro;
+    const char *io; // the IO mode: "local", or what the frame comes from
+} CoreBridgeUIState;
+void core_bridge_report_ui_state(const CoreBridgeUIState *state);
 void core_bridge_toggle_stream(void);
 
 // A question for the Go core from the IO dialog — its config, a camera picture,
