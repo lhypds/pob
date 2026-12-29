@@ -27,8 +27,10 @@ The page for when all you remember is the machine. Three boxes:
   the port this one is on.
 - **Pages** — the control, view and menu pages, as links to follow.
 - **Endpoints** — what to call rather than visit: `GET /api/screen` for a
-  picture of the machine, `POST /api/control` for a command to it, and
-  `GET /api/status`. One click selects a whole address to copy.
+  picture of the machine, `POST /api/control` for a command to it,
+  `GET /api/status`, `POST /api/menu/<action>` for a toolbar button, and
+  `/api/files` and `/api/file` for the instance's files. One click selects a
+  whole address to copy.
 
 It rereads the status every few seconds, so it can be left open on a spare
 screen as a summary of the instance.

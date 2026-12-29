@@ -257,6 +257,10 @@
           ["GET", machine + "/api/screen", "a PNG of the machine as it is right now"],
           ["POST", machine + "/api/control", "one command, as text/plain — typing, keycode, mouse"],
           ["GET", machine + "/api/status", "everything on this page, as JSON"],
+          ["POST", machine + "/api/menu/<action>", "press a toolbar button — lock, target, crop, record…; {\"on\": true} to set rather than toggle"],
+          ["GET", machine + "/api/files?path=", "list a folder of the instance, as JSON"],
+          ["GET", machine + "/api/file?path=", "read settings.json, app.log or a file of the instance"],
+          ["PUT", machine + "/api/file?path=", "write one of them back"],
         ];
       }
 
