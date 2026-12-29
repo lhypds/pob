@@ -8,14 +8,14 @@ $RootDir = (Resolve-Path (Join-Path $ScriptDir "..")).Path
 # go through (offline, diverged, a local edit in the way) is said and stepped
 # over: a restart is still wanted on a machine with no network.
 if ((Get-Command git -ErrorAction SilentlyContinue) -and (Test-Path (Join-Path $RootDir ".git"))) {
-    Write-Host "⬇️  Pulling latest..."
+    Write-Host "==> Pulling latest..."
     git -C $RootDir pull --ff-only
-    if ($LASTEXITCODE -ne 0) { Write-Host "⚠️  git pull failed — restarting with the code already here." }
+    if ($LASTEXITCODE -ne 0) { Write-Host "[WARN] git pull failed - restarting with the code already here." }
 }
 
 & (Join-Path $ScriptDir "stop.ps1")
 
-Write-Host "🔨 Building core (Go)..."
+Write-Host "==> Building core (Go)..."
 Push-Location (Join-Path $RootDir "core")
 try {
     go build -o bin\pob-core.exe .\cmd\pob-core
@@ -24,13 +24,14 @@ try {
     Pop-Location
 }
 
-Write-Host "🔨 Building Windows shell (C#/WPF)..."
+Write-Host "==> Building Windows shell (C#/WPF)..."
+$env:DOTNET_CLI_UI_LANGUAGE = "en"  # ASCII output: a console font without CJK glyphs shows localized messages as boxes
 dotnet build (Join-Path $ScriptDir "Pob.csproj") -c Debug
 if ($LASTEXITCODE -ne 0) { exit 1 }
 
 & (Join-Path $ScriptDir "stop.ps1") | Out-Null
 
-Write-Host "▶️  Launching Pob..."
+Write-Host "==> Launching Pob..."
 $Exe = Join-Path $ScriptDir "bin\Debug\net8.0-windows\Pob.exe"
 Start-Process -FilePath $Exe -WorkingDirectory $RootDir
 Write-Host "Pob restarted in background. Logs: $env:USERPROFILE\.pob\app.log"

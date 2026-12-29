@@ -21,7 +21,7 @@ $DistDir = Join-Path $ScriptDir "dist\Pob"
 $ZipPath = Join-Path $RootDir "Pob-$Version-windows-$Arch.zip"
 
 # ── build core (Go) ──────────────────────────────────────────────────────────
-Write-Host "Building pob-core and pob CLI (Go)…"
+Write-Host "Building pob-core and pob CLI (Go)..."
 Push-Location (Join-Path $RootDir "core")
 try {
     go build -trimpath -ldflags="-s -w" -o bin\pob-core.exe .\cmd\pob-core
@@ -33,17 +33,18 @@ try {
 }
 
 # ── build shell (C#/WPF, self-contained single file) ─────────────────────────
-Write-Host "Building Windows shell (release)…"
+Write-Host "Building Windows shell (release)..."
 $PublishDir = Join-Path $ScriptDir "publish"
 # -p:Version compiles VERSION into Pob.exe — what the About box shows,
 # wherever the app ends up installed.
+$env:DOTNET_CLI_UI_LANGUAGE = "en"  # ASCII output: a console font without CJK glyphs shows localized messages as boxes
 dotnet publish (Join-Path $ScriptDir "Pob.csproj") -c Release -r $Rid `
     --self-contained true -p:PublishSingleFile=true `
     -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=$Version -o $PublishDir
 if ($LASTEXITCODE -ne 0) { exit 1 }
 
 # ── assemble ─────────────────────────────────────────────────────────────────
-Write-Host "Assembling dist\Pob…"
+Write-Host "Assembling dist\Pob..."
 Remove-Item -Recurse -Force (Join-Path $ScriptDir "dist") -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path (Join-Path $DistDir "Helpers") | Out-Null
 Copy-Item (Join-Path $PublishDir "Pob.exe") $DistDir
@@ -59,7 +60,7 @@ Copy-Item (Join-Path $ScriptDir "install.ps1") (Join-Path $DistDir "install.ps1"
 Copy-Item (Join-Path $ScriptDir "README.txt") (Join-Path $DistDir "README.txt")
 if (Test-Path $VersionFile) { Copy-Item $VersionFile (Join-Path $DistDir "VERSION") }
 
-Write-Host "Creating $ZipPath…"
+Write-Host "Creating $ZipPath..."
 Remove-Item $ZipPath -ErrorAction SilentlyContinue
 Compress-Archive -Path (Join-Path $ScriptDir "dist\Pob") -DestinationPath $ZipPath
 

@@ -64,18 +64,18 @@ function Remove-FromUserPath($Dir) {
 
 if ($Uninstall) {
     if (Remove-FromUserPath $HelpersDir) {
-        Write-Host "✅ Removed $HelpersDir from your PATH"
+        Write-Host "[OK] Removed $HelpersDir from your PATH"
     }
     if (Test-Path $Shortcut) {
         Remove-Item $Shortcut -Force
-        Write-Host "✅ Removed the Start menu shortcut"
+        Write-Host "[OK] Removed the Start menu shortcut"
     }
     if (Test-Path $InstallDir) {
         Remove-Item $InstallDir -Recurse -Force
-        Write-Host "✅ Removed $InstallDir"
+        Write-Host "[OK] Removed $InstallDir"
     }
     Write-Host ""
-    Write-Host "Done. %USERPROFILE%\.pob is untouched — settings, instances and logs are still there."
+    Write-Host "Done. %USERPROFILE%\.pob is untouched - settings, instances and logs are still there."
     exit 0
 }
 
@@ -89,18 +89,18 @@ if ((Test-Path (Join-Path $ScriptDir "Pob.exe")) -and (Test-Path (Join-Path $Scr
 } elseif (Test-Path (Join-Path $ScriptDir "dist\Pob\Pob.exe")) {
     $Src = Join-Path $ScriptDir "dist\Pob"
 } elseif (Test-Path (Join-Path $ScriptDir "build.ps1")) {
-    Write-Host "🔨 No dist\Pob yet — building it…"
+    Write-Host "==> No dist\Pob yet - building it..."
     & (Join-Path $ScriptDir "build.ps1")
     if ($LASTEXITCODE -ne 0) { exit 1 }
     $Src = Join-Path $ScriptDir "dist\Pob"
 } else {
-    Write-Host "❌ Nothing to install from — run this inside an unzipped Pob folder or the repository."
+    Write-Host "[ERROR] Nothing to install from - run this inside an unzipped Pob folder or the repository."
     exit 1
 }
 
 foreach ($f in @("Pob.exe", "pob-core.exe", "Helpers\pob.exe")) {
     if (-not (Test-Path (Join-Path $Src $f))) {
-        Write-Host "❌ $(Join-Path $Src $f) is missing — the build is incomplete."
+        Write-Host "[ERROR] $(Join-Path $Src $f) is missing - the build is incomplete."
         exit 1
     }
 }
@@ -125,11 +125,11 @@ $RunningApp = @(
     }
 )
 if ($RunningApp.Count -gt 0) {
-    Write-Host "⚠️  Pob is running — quit it first (or ``pob kill``) so the files can be replaced."
+    Write-Host "[WARN] Pob is running - quit it first (or ``pob kill``) so the files can be replaced."
     exit 1
 }
 
-Write-Host "📦 Installing to $InstallDir…"
+Write-Host "==> Installing to $InstallDir..."
 New-Item -ItemType Directory -Force -Path $HelpersDir | Out-Null
 
 Copy-Item (Join-Path $Src "Pob.exe") (Join-Path $InstallDir "Pob.exe") -Force
@@ -156,7 +156,7 @@ if ($Src -ne $InstallDir) {
 # Windows refuse to run them; the copies keep it, so take it off here.
 Get-ChildItem $InstallDir -Recurse -File | Unblock-File -ErrorAction SilentlyContinue
 
-Write-Host "✅ Installed:"
+Write-Host "[OK] Installed:"
 Write-Host "   app  $(Join-Path $InstallDir 'Pob.exe')"
 Write-Host "   core $(Join-Path $InstallDir 'pob-core.exe')"
 Write-Host "   cli  $(Join-Path $HelpersDir 'pob.exe')"
@@ -167,9 +167,9 @@ $shell = New-Object -ComObject WScript.Shell
 $link = $shell.CreateShortcut($Shortcut)
 $link.TargetPath = (Join-Path $InstallDir "Pob.exe")
 $link.WorkingDirectory = $InstallDir
-$link.Description = "Pob — Perception and Operation Bridge"
+$link.Description = "Pob - Perception and Operation Bridge"
 $link.Save()
-Write-Host "✅ Added Pob to the Start menu"
+Write-Host "[OK] Added Pob to the Start menu"
 
 # ── the pob command ──────────────────────────────────────────────────────────
 
@@ -183,8 +183,8 @@ if ($env:Path -notlike "*$HelpersDir*") { $env:Path = "$env:Path;$HelpersDir" }
 
 Write-Host ""
 if ($added) {
-    Write-Host "✅ Added $HelpersDir to your PATH"
-    Write-Host "Done — open a new terminal and try ``pob`` (or ``pob launch`` to start the app)."
+    Write-Host "[OK] Added $HelpersDir to your PATH"
+    Write-Host "Done - open a new terminal and try ``pob`` (or ``pob launch`` to start the app)."
 } else {
-    Write-Host "Done — try ``pob`` (or ``pob launch`` to start the app)."
+    Write-Host "Done - try ``pob`` (or ``pob launch`` to start the app)."
 }

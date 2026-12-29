@@ -8,7 +8,7 @@ $ErrorActionPreference = "Stop"
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $RootDir = (Resolve-Path (Join-Path $ScriptDir "..")).Path
 
-Write-Host "🔨 Building core (Go)..."
+Write-Host "==> Building core (Go)..."
 $Version = "dev"
 $VersionFile = Join-Path $RootDir "VERSION"
 if (Test-Path $VersionFile) { $Version = (Get-Content $VersionFile -Raw).Trim() }
@@ -22,7 +22,8 @@ try {
     Pop-Location
 }
 
-Write-Host "🔨 Building Windows shell (C#/WPF)..."
+Write-Host "==> Building Windows shell (C#/WPF)..."
+$env:DOTNET_CLI_UI_LANGUAGE = "en"  # ASCII output: a console font without CJK glyphs shows localized messages as boxes
 dotnet build (Join-Path $ScriptDir "Pob.csproj") -c Debug
 if ($LASTEXITCODE -ne 0) { exit 1 }
 
