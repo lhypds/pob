@@ -1924,6 +1924,31 @@ static void on_activate(GtkApplication *app, gpointer data) {
             "cannot drive native Wayland windows), and check that libxtst6 is installed.");
     }
 
+    // A Wayland session passes the check above — XWayland has XTest — and
+    // still cannot be driven: the X server Pob talks to there holds only the
+    // X11 applications, so a click lands on nothing unless an X11 window is
+    // under it, and the screen's pixels are not its to give. The pointer does
+    // move, which is what makes it look half working. Said once, at launch.
+    //
+    // The server is asked, not the environment: XWayland announces itself with
+    // an extension of its own name, and sudo — Pob run as root — strips the
+    // session variables that would otherwise say so.
+    int xwl_opcode = 0, xwl_event = 0, xwl_error = 0;
+    const char *session = g_getenv("XDG_SESSION_TYPE");
+    if (XQueryExtension(GDK_DISPLAY_XDISPLAY(gdk_display_get_default()), "XWAYLAND",
+                        &xwl_opcode, &xwl_event, &xwl_error) ||
+        g_getenv("WAYLAND_DISPLAY") || (session && g_str_equal(session, "wayland"))) {
+        app_logger_error("Wayland session — Pob is running through XWayland and cannot "
+                         "see or control this desktop");
+        app_show_alert_dialog(
+            "Pob cannot control this desktop",
+            "This is a Wayland session. Pob is an X11 application: here it runs through "
+            "XWayland, which cannot see the screen or click on native Wayland windows — "
+            "the cursor moves, clicks do nothing, and screenshots fail.\n\n"
+            "Log in to an Xorg (X11) session instead. On Raspberry Pi OS: "
+            "sudo raspi-config → Advanced Options → Wayland → X11, then reboot.");
+    }
+
     app_logger_event(g_state.is_fullscreen ? "Pob started (fullscreen)" : "Pob started");
     mouse_service_init();
     core_bridge_start();

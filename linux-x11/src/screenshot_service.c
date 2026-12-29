@@ -359,10 +359,30 @@ static gboolean do_capture(gpointer data) {
         return G_SOURCE_REMOVE;
     }
 
+    // Trapped: a server that will not hand the root window's pixels over
+    // answers with an X error (BadMatch), and GDK's handler for an error
+    // nobody trapped is to end the program. Rootless XWayland is the case that
+    // does it — its root is never drawn to, so there is nothing to read — and
+    // a failed capture is one request to answer, not a reason to take the
+    // window, the core and the server down with it.
+    GdkDisplay *gdk_dpy = gdk_display_get_default();
+    gdk_x11_display_error_trap_push(gdk_dpy);
     XImage *img = XGetImage(dpy, DefaultRootWindow(dpy), dev_x, dev_y,
                             (unsigned int)dev_w, (unsigned int)dev_h,
                             AllPlanes, ZPixmap);
+    int x_error = gdk_x11_display_error_trap_pop(gdk_dpy);
+    if (x_error && img) {
+        XDestroyImage(img);
+        img = NULL;
+    }
     if (!img) {
+        static gboolean logged = FALSE;
+        if (!logged) {
+            logged = TRUE;
+            app_logger_error("Screenshot capture failed (X error %d) — this X server "
+                             "does not give out the screen's pixels; under Wayland, "
+                             "log in to an Xorg session instead", x_error);
+        }
         core_bridge_respond_error(pending->id, "Screenshot capture failed");
         finish_pending();
         return G_SOURCE_REMOVE;
