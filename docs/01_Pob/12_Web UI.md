@@ -220,8 +220,15 @@ is the same answer: `"server": false`, on a network that is not yours.
 
 The `POST /api/menu/settings` and the other five still do what they did, and
 open the file on the machine; the page no longer calls them. Target and Crop
-turn their modes on over the window, where the pointer still has to do the
-hovering.
+turn their modes on over the window, for the pointer at the machine, and on the
+view page (`/view`) for whoever is looking at it from somewhere else: while one
+of them is on, the picture there is read instead of pressed. Moving over it
+shows the position in the frame's own pixels; in Target a press copies `x, y`,
+in Crop a drag copies `x, y, width, height`. The copy lands on the clipboard of
+the browser holding the page, not the machine's, the line at the top of the
+picture says what was copied, and the mode turns itself off — nothing is sent
+to the machine as a click meanwhile. The view page asks `/api/status` every
+second and a half, so it takes about that long to notice the mode.
 
 It is the page for a Pob that is [fullscreen](#Pob:UI) — nothing
 on its screen is Pob's to press — and for one across the room. It can start a

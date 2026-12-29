@@ -112,6 +112,53 @@
         display: none;
       }
 
+      /* Target and Crop, while the toolbar has one of them on: the picture is
+         read rather than pressed. The label rides beside the pointer with the
+         position under it, the box is the region being dragged out, and the
+         line across the top says what the mode is waiting for and, once it
+         has it, what was copied. None of the three takes a press — they are
+         drawn over the thing being pointed at. */
+      #stage.inspecting {
+        cursor: crosshair;
+      }
+
+      #probe-label,
+      #probe-note {
+        position: absolute;
+        z-index: 2;
+        padding: 3px 7px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 12px;
+        line-height: 1.4;
+        white-space: nowrap;
+        color: #fff;
+        background: rgba(0, 0, 0, 0.78);
+        pointer-events: none;
+      }
+
+      #probe-note {
+        top: 8px;
+        left: 50%;
+        transform: translateX(-50%);
+        max-width: calc(100% - 16px);
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      #probe-box {
+        position: absolute;
+        z-index: 1;
+        border: 1px solid #007aff;
+        background: rgba(0, 122, 255, 0.08);
+        pointer-events: none;
+      }
+
+      #probe-label[hidden],
+      #probe-note[hidden],
+      #probe-box[hidden] {
+        display: none;
+      }
+
       /* The bottom row: the pointing switch on its own at the left, then the
          text field and its two buttons — the same three controls as the
          control page. How often the picture refreshes is not among them; that
@@ -187,6 +234,9 @@
       <div id="stage">
         <canvas id="frame"></canvas>
         <p id="status">Waiting for the machine…</p>
+        <div id="probe-box" hidden></div>
+        <div id="probe-label" hidden></div>
+        <div id="probe-note" hidden></div>
       </div>
 
       <div class="row">
@@ -458,17 +508,29 @@
       // mean a page that shows nothing until an unrelated request lands.
       // A machine that doesn't answer is one whose frames aren't coming either;
       // the default rate is the right thing to keep trying at.
-      (async () => {
+      //
+      // It is asked again every second and a half, for the toolbar: Target and
+      // Crop are switched on somewhere else — the menu page, the window, the
+      // terminal — and this page has to find out that the picture is now for
+      // reading positions off rather than for pressing. See setInspecting.
+      const STATUS_MS = 1500;
+      async function refreshStatus() {
+        if (document.hidden) return;
         try {
           const resp = await fetch(Pob.API + "status", { cache: "no-store" });
           if (!resp.ok) return;
-          const { view_fps: fps } = await resp.json();
-          if (fps > 0) setFPS(fps);
+          const { view_fps: fps, ui } = await resp.json();
+          if (fps > 0 && fps !== lastFPS) {
+            lastFPS = fps;
+            setFPS(fps);
+          }
+          setInspecting(ui && ui.cropping ? "crop" : ui && ui.targeting ? "target" : null);
         } catch {
-          // Stay at the default; the frame loop reports the machine being out
-          // of reach on its own.
+          // Stay as it is; the frame loop reports the machine being out of
+          // reach on its own.
         }
-      })();
+      }
+      let lastFPS = 0;
 
       // A backgrounded tab is nobody watching, and every frame costs the
       // machine a screen capture. Stop asking until it comes back.
@@ -655,6 +717,171 @@
         };
       }
 
+      // --- target and crop ---------------------------------------------------
+      // The toolbar's two helpers, for reading a position or a region off the
+      // frame to put in a macro. On the window they work under the real
+      // pointer; here the person is looking at a picture of the frame, so the
+      // picture does it: while one of them is on, a press reads instead of
+      // pressing, and nothing is sent to the machine. What is read is in the
+      // frame's own pixels — the numbers move() and a crop take — and it is
+      // copied here, to the clipboard of whoever is holding this page, not on
+      // the machine. Then the mode is switched off, as it is on the window.
+      const probeLabel = document.getElementById("probe-label");
+      const probeBox = document.getElementById("probe-box");
+      const probeNote = document.getElementById("probe-note");
+      let inspecting = null; // null, "target" or "crop"
+      let inspector = null;
+      let noteTimer = null;
+
+      function note(text, ms) {
+        clearTimeout(noteTimer);
+        probeNote.textContent = text;
+        probeNote.hidden = !text;
+        if (text && ms) noteTimer = setTimeout(() => (probeNote.hidden = true), ms);
+      }
+
+      // The clipboard API only exists on a page served securely, and this one
+      // is plain HTTP on a LAN address — so the old way is the one that works
+      // here: select the text in a field and ask for a copy, inside the press.
+      async function copyText(text) {
+        try {
+          if (navigator.clipboard && window.isSecureContext) {
+            await navigator.clipboard.writeText(text);
+            return true;
+          }
+        } catch {
+          // Fall through to the field.
+        }
+        const field = document.createElement("textarea");
+        field.value = text;
+        field.setAttribute("readonly", "");
+        field.style.cssText = "position:fixed;top:0;left:0;opacity:0;";
+        document.body.appendChild(field);
+        field.select();
+        let ok = false;
+        try {
+          ok = document.execCommand("copy");
+        } catch {
+          ok = false;
+        }
+        field.remove();
+        return ok;
+      }
+
+      async function finishInspect(action, text) {
+        const copied = await copyText(text);
+        // Left up long enough to be read and typed out, for a browser that
+        // would not copy.
+        note((copied ? "Copied " : "Not copied — ") + text, 8000);
+        setInspecting(null);
+        try {
+          await fetch(Pob.API + "menu/" + action, { method: "POST", body: JSON.stringify({ on: false }) });
+        } catch {
+          // The mode stays on at the machine; the next status says so.
+        }
+      }
+
+      function attachInspector(surface, mode) {
+        let from = null; // where a crop drag began: [x, y] in frame pixels, and on screen
+        let fromClient = null;
+
+        const placeLabel = (e, text) => {
+          const box = surface.getBoundingClientRect();
+          probeLabel.textContent = text;
+          probeLabel.hidden = false;
+          // Beside the pointer, and flipped to the other side of it near the
+          // right and bottom edges so it is never drawn off the picture.
+          const x = e.clientX - box.left, y = e.clientY - box.top;
+          const w = probeLabel.offsetWidth, h = probeLabel.offsetHeight;
+          probeLabel.style.left = (x + 14 + w > box.width ? x - 14 - w : x + 14) + "px";
+          probeLabel.style.top = (y + 14 + h > box.height ? y - 14 - h : y + 14) + "px";
+        };
+
+        function onDown(e) {
+          e.preventDefault();
+          const point = pointAt(e);
+          if (!point) return;
+          if (mode === "target") {
+            finishInspect("target", point[0] + ", " + point[1]);
+            return;
+          }
+          from = point;
+          fromClient = [e.clientX, e.clientY];
+          surface.setPointerCapture?.(e.pointerId);
+        }
+
+        function onMove(e) {
+          const point = pointAt(e);
+          if (!point) return;
+          if (mode === "target" || !from) {
+            placeLabel(e, point[0] + ", " + point[1]);
+            return;
+          }
+          const box = surface.getBoundingClientRect();
+          const left = Math.min(fromClient[0], e.clientX) - box.left;
+          const top = Math.min(fromClient[1], e.clientY) - box.top;
+          probeBox.style.left = left + "px";
+          probeBox.style.top = top + "px";
+          probeBox.style.width = Math.abs(e.clientX - fromClient[0]) + "px";
+          probeBox.style.height = Math.abs(e.clientY - fromClient[1]) + "px";
+          probeBox.hidden = false;
+          placeLabel(e, Math.abs(point[0] - from[0]) + " × " + Math.abs(point[1] - from[1]));
+        }
+
+        function onUp(e) {
+          if (mode !== "crop" || !from) return;
+          const point = pointAt(e) || from;
+          const x = Math.min(from[0], point[0]), y = Math.min(from[1], point[1]);
+          const w = Math.abs(point[0] - from[0]), h = Math.abs(point[1] - from[1]);
+          from = null;
+          probeBox.hidden = true;
+          // A press without a drag is not a region; the mode stays on for
+          // another try, as it does on the window.
+          if (w > 2 && h > 2) finishInspect("crop", [x, y, w, h].join(", "));
+        }
+
+        function onLeave() {
+          if (!from) probeLabel.hidden = true;
+        }
+
+        const listeners = [
+          ["pointerdown", onDown],
+          ["pointermove", onMove],
+          ["pointerup", onUp],
+          ["pointercancel", onUp],
+          ["pointerleave", onLeave],
+        ];
+        for (const [type, fn] of listeners) surface.addEventListener(type, fn);
+        return {
+          detach() {
+            for (const [type, fn] of listeners) surface.removeEventListener(type, fn);
+            probeLabel.hidden = true;
+            probeBox.hidden = true;
+          },
+        };
+      }
+
+      function setInspecting(mode) {
+        if (mode === inspecting) return;
+        if (inspector) inspector.detach();
+        inspector = null;
+        inspecting = mode;
+        stage.classList.toggle("inspecting", !!mode);
+        if (mode) {
+          // Whatever was attached lets go of the picture, and of any gesture
+          // caught halfway.
+          if (pointing) pointing.detach();
+          pointing = null;
+          stage.classList.remove("trackpad");
+          inspector = attachInspector(stage, mode);
+          note(mode === "target" ? "Target — press to copy a position" : "Crop — drag to copy a region");
+        } else {
+          if (probeNote.textContent.startsWith("Target —") || probeNote.textContent.startsWith("Crop —")) note("");
+          pointing = onTrackpad ? Pob.attachTrackpad(stage) : attachDirect(stage);
+          stage.classList.toggle("trackpad", onTrackpad);
+        }
+      }
+
       // --- which way it points -----------------------------------------------
       // One of the two is attached at a time; switching detaches the other,
       // which is also what drops a gesture caught halfway.
@@ -667,8 +894,10 @@
         if (pointing && trackpad === onTrackpad) return;
         if (pointing) pointing.detach();
         onTrackpad = trackpad;
-        pointing = trackpad ? Pob.attachTrackpad(stage) : attachDirect(stage);
-        stage.classList.toggle("trackpad", trackpad);
+        // While Target or Crop is on, the picture is the inspector's: which
+        // way it points is remembered, and attached again when the mode ends.
+        pointing = inspecting ? null : trackpad ? Pob.attachTrackpad(stage) : attachDirect(stage);
+        stage.classList.toggle("trackpad", trackpad && !inspecting);
         // Both ways stay on show; the one that is on is the one filled in.
         for (const [btn, on] of [
           [directBtn, !trackpad],
@@ -694,6 +923,8 @@
       setPointing(Pob.TOUCH_ONLY);
 
       tick();
+      refreshStatus();
+      setInterval(refreshStatus, STATUS_MS);
     </script>
   </body>
 </html>

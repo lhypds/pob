@@ -38,48 +38,8 @@
         gap: 10px;
       }
 
-      header {
-        display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-        gap: 12px;
-      }
-
-      h1 {
-        margin: 0;
-        font-family: var(--code);
-        font-size: 18px;
-        font-weight: 600;
-        letter-spacing: 0.02em;
-      }
-
-      h1 small {
-        font-size: 13px;
-        font-weight: 500;
-        color: var(--dim);
-        margin-left: 8px;
-      }
-
-      header a {
-        font-size: 13px;
-        color: var(--dim);
-      }
-
       .box {
         border: 1px solid var(--ink);
-      }
-
-      .box h2 {
-        margin: 0;
-        padding: 0 12px;
-        height: var(--control);
-        display: flex;
-        align-items: center;
-        font-size: 13px;
-        font-weight: 600;
-        letter-spacing: 0.04em;
-        text-transform: uppercase;
-        border-bottom: 1px solid var(--ink);
       }
 
       /* The toolbar, one button per row: icon, name, what it does, and the
@@ -423,13 +383,7 @@
   </head>
   <body>
     <main class="container">
-      <header>
-        <h1>Menu<small id="instance"></small></h1>
-        <a href="." id="back">index</a>
-      </header>
-
       <section class="box">
-        <h2>Toolbar</h2>
         <div class="buttons" id="buttons"></div>
       </section>
 
@@ -565,7 +519,6 @@
           if (!resp.ok) throw new Error(resp.status);
           const status = await resp.json();
           lastStatus = status;
-          $("instance").textContent = status.instance || "";
           document.title = "Pob — menu" + (status.instance ? " — " + status.instance : "");
           paint(status.ui, status);
           if ($("note").classList.contains("lost")) {
@@ -861,7 +814,6 @@
         }
       });
 
-      $("back").href = BASE;
       build();
       refresh();
       setInterval(refresh, STATUS_MS);
