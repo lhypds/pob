@@ -13,8 +13,9 @@ import styles from "./macro.module.css";
 // The code stays as written; only the comment, the slot instructions and the
 // status line are translated, so a line names them by index into `t`.
 //
-// A slot is a slot only until the run reaches its line. From then on the line
-// reads as what psl filled it with — the number, the string, or the `true` a
+// A slot is still a slot while the run stands on its line — that is the step
+// where it is being asked, and the answer shows in the status line. Once the
+// run has moved on to the next line, the line reads as what psl filled it with — the number, the string, or the `true` a
 // condition was answered with (`fill`; a value slot's fill is the translated
 // answer for that step) — which is the line Pob then runs.
 const STEPS = [
@@ -50,7 +51,7 @@ const Macro = ({ t }) => {
   const codeFor = (line, i) => {
     if (line.comment) return t.comment;
     if (line.slot === undefined) return line.code;
-    const fill = i <= step ? line.fill || t.answers[i] : null;
+    const fill = i < step ? line.fill || t.answers[i] : null;
     if (!fill) return `${line.code[0]}${t.slots[line.slot]}${line.code[1]}`;
     // The delimiters go with the instruction: "(:: " and " ::)" around a slot
     // become "(" and ")" around what it was filled with.
