@@ -1670,6 +1670,21 @@ static void install_css(void) {
         "  border-color: " POB_BAR_BORDER_CSS ";\n"
         "  box-shadow: inset 0 0 0 8px " POB_BAR_BG_CSS ";\n"
         "}\n"
+        // Tooltips: small, and in the bar's colors. The theme sizes them —
+        // PiXflat pads one until it is larger than the button it names — and
+        // pads the label inside a second time. Unqualified on purpose: a
+        // tooltip is a window of its own, not a descendant of pob-window, and
+        // this sheet reaches no other application's.
+        "tooltip, tooltip.background {\n"
+        "  background-image: none; background-color: " POB_BAR_BG_CSS ";\n"
+        "  border: 1px solid " POB_BAR_BORDER_CSS "; border-radius: 0;\n"
+        "  box-shadow: none; padding: 0; margin: 0; min-height: 0;\n"
+        "}\n"
+        "tooltip * {\n"
+        "  padding: 0; margin: 0; min-height: 0;\n"
+        "  background-image: none; background-color: transparent;\n"
+        "  color: " POB_BAR_FG_CSS "; text-shadow: none; font-size: 8pt;\n"
+        "}\n"
         // Close turns red under the pointer, with a white glyph — the same
         // hover the Windows shell gives its close button.
         "window.pob-window headerbar button.pob-close:hover,\n"
